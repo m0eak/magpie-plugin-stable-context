@@ -6,7 +6,7 @@
 
 LobeHub 稳定上下文是 Magpie 请求过滤插件。它提供四个互不依赖的开关：移除日期行、移除 Topic Title 行、用固定查询说明替换 `<available_agents>` 列表、用固定查询说明替换 `<agent_documents_index>` 实时清单。日期和标题开关默认开启；助手列表与文档索引开关默认关闭。文档索引提示保留原标签和原消息位置，不移动消息、不更改角色或工具调用与结果的配对。
 
-文档提示会指导 agent 在 Agent Documents 工具可用时，用 `listDocuments` 查询当前话题文档或当前 agent 的文档，并用 `readDocument` 读取内容。原清单中的标题、大小、更新时间、顺序及增删变化会被固定文本取代；需要文档时由 agent 额外执行查询。
+文档提示会指导 agent 在 Agent Documents 工具可用时，分别用 `listDocuments(scope="currentTopic")` 查询当前话题关联的文档、用 `listDocuments(scope="agent")` 查询当前 agent 的文档；`titleContains` 可选，用于按标题筛选。再用 `readDocument` 和查询结果中的 `id` 读取内容。原清单中的标题、大小、更新时间、顺序及增删变化会被固定文本取代；需要文档时由 agent 额外执行查询。
 
 ## 来源范围
 

@@ -1,7 +1,9 @@
 import { stripSessionDates, protectedMarkdownLines } from './matcher.mjs';
 
 export const AGENT_DOCUMENTS_GUIDANCE = `<agent_documents_index>
-When Agent Documents tools are available, use listDocuments with scope="currentTopic" for documents linked to this topic. Use scope="agent" with titleContains when looking for other documents owned by this agent.
+When Agent Documents tools are available:
+- Use listDocuments with scope="currentTopic" to list documents linked to this topic.
+- Use listDocuments with scope="agent" to list documents owned by this agent. You may optionally set titleContains to filter by title.
 
 Read document content with readDocument using the returned id. Follow listing pagination and partial-read continuations when needed.
 
