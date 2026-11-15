@@ -1,5 +1,5 @@
 const protocols = new Set(['chat', 'responses', 'anthropic', 'gemini']);
-const kinds = new Set(['available_agents', 'agent_instruction', 'current_date', 'topic_title', 'tool_session_date']);
+const kinds = new Set(['available_agents', 'agent_instruction', 'current_date', 'topic_title', 'tool_session_date', 'agent_documents_index']);
 const actions = new Set(['replace', 'delete', 'remove']);
 const stages = new Set(['agent_context', 'prompt_metadata', 'session_dates']);
 const errorCodes = new Set(['filter-settings-unavailable', 'filter-transform-error', 'filter-error']);
@@ -86,6 +86,7 @@ export function initializeDebugLogPreview({ token, isChinese = () => false, fetc
       current_date: text('当前日期', 'Current date'),
       topic_title: text('话题标题', 'Topic title'),
       tool_session_date: text('会话日期', 'Session date'),
+      agent_documents_index: text('文档索引', 'Document index'),
     })[kind] || kind);
     const resultLabel = record.kind === 'error'
       ? `${text('异常', 'Error')}${record.code ? ` · ${record.code}` : ''}`

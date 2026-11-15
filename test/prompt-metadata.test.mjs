@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { withLobeHubGuide } from './fixtures/lobehub-platform.mjs';
 import assert from 'node:assert/strict';
 import { stripSessionDates } from '../src/matcher.mjs';
 import { filterRequest } from '../src/protocols.mjs';
@@ -267,14 +268,15 @@ test('the public onRequest hook transforms a mixed date and title request and re
     now: () => new Date('2026-11-11T00:00:00.000Z'),
   });
   const body = historyCase('chat', 'Discord thread name', '2026-11-11');
-  const original = structuredClone(body);
-  const result = await hook(body, { protocol: 'chat' });
-  assert.deepEqual(body, original, 'onRequest mutated the input');
+  const request = withLobeHubGuide(body);
+  const original = structuredClone(request);
+  const result = await hook(request, { protocol: 'chat' });
+  assert.deepEqual(request, original, 'onRequest mutated the input');
   assert.equal(result.messages[0].content[0].text, normalizedStablePrompt);
-  assert.equal(result.messages[1], body.messages[1]);
-  assert.equal(result.messages[2], body.messages[2]);
+  assert.equal(result.messages[1], request.messages[1]);
+  assert.equal(result.messages[2], request.messages[2]);
   await new Promise((resolve) => queueMicrotask(resolve));
-  assert.deepEqual(events, [{ matched: true, removedLines: 2, dateRemovedLines: 1, topicTitleRemovedLines: 1, availableAgentsMatched: false, availableAgentsReplacedBlocks: 0, timeGuidanceInsertedBlocks: 1, at: '2026-11-11T00:00:00.000Z' }]);
+  assert.deepEqual(events, [{ matched: true, removedLines: 2, dateRemovedLines: 1, topicTitleRemovedLines: 1, availableAgentsMatched: false, availableAgentsReplacedBlocks: 0, agentDocumentsMatchedRequests: 0, agentDocumentsReplacedBlocks: 0, timeGuidanceInsertedBlocks: 1, at: '2026-11-11T00:00:00.000Z' }]);
 });
 
 test('filters Responses system and developer text, including typed text blocks only', () => {

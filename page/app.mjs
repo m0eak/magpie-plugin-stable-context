@@ -3,7 +3,7 @@ import { createStatsPoller, readFilterSettings, saveFilterSettings, setServiceTo
 import { initializeDebugLogPreview } from './debug-log-preview.mjs';
 
 const pageRoot = document.documentElement;
-const fields = Object.fromEntries(['status', 'total', 'processed', 'matched', 'unmatched', 'started', 'lastMatched', 'updated', 'stale', 'refresh', 'dateLines', 'dateHits', 'titleLines', 'titleHits', 'agentHits', 'agentBlocks', 'timeBlocks', 'sessionDateEnabled', 'topicTitleEnabled', 'availableAgentsEnabled', 'settingsStatus'].map((key) => [key, document.getElementById(key)]));
+const fields = Object.fromEntries(['status', 'total', 'processed', 'matched', 'unmatched', 'started', 'lastMatched', 'updated', 'stale', 'refresh', 'dateLines', 'dateHits', 'titleLines', 'titleHits', 'agentHits', 'agentBlocks', 'documentIndexHits', 'documentIndexBlocks', 'timeBlocks', 'sessionDateEnabled', 'topicTitleEnabled', 'availableAgentsEnabled', 'documentIndexEnabled', 'settingsStatus'].map((key) => [key, document.getElementById(key)]));
 const bootstrap = window.__SESSION_DATE_FILTER__;
 const validBootstrap = bootstrap && typeof bootstrap === 'object' && !Array.isArray(bootstrap)
   && typeof bootstrap.token === 'string' && /^[a-f0-9]{64}$/i.test(bootstrap.token)
@@ -138,6 +138,8 @@ if (!validBootstrap) {
     fields.titleHits.textContent = String(stats.topicTitleMatchedRequests ?? 0);
     fields.agentHits.textContent = String(stats.availableAgentsMatchedRequests ?? 0);
     fields.agentBlocks.textContent = String(stats.availableAgentsReplacedBlocks ?? 0);
+    fields.documentIndexBlocks.textContent = String(stats.agentDocumentsReplacedBlocks ?? 0);
+    fields.documentIndexHits.textContent = String(stats.agentDocumentsMatchedRequests ?? 0);
     fields.timeBlocks.textContent = String(stats.timeGuidanceInsertedBlocks ?? 0);
     fields.started.textContent = formatTime(stats.startedAt, fields.started);
     fields.lastMatched.textContent = formatTime(stats.lastMatchedAt, fields.lastMatched);
@@ -156,6 +158,7 @@ if (!validBootstrap) {
   const dateToggle = document.getElementById('sessionDateEnabled');
   const titleToggle = document.getElementById('topicTitleEnabled');
   const agentsToggle = document.getElementById('availableAgentsEnabled');
+  const documentIndexToggle = document.getElementById('documentIndexEnabled');
   const settingsStatus = document.getElementById('settingsStatus');
   let settings = null;
   let settingsRevision = 0;
@@ -168,6 +171,7 @@ if (!validBootstrap) {
     dateToggle.disabled = disabled;
     titleToggle.disabled = disabled;
     agentsToggle.disabled = disabled;
+    documentIndexToggle.disabled = disabled;
   };
   const loadSettings = async () => {
     if (settingsSaving) {
@@ -185,6 +189,7 @@ if (!validBootstrap) {
       dateToggle.checked = settings.sessionDate;
       titleToggle.checked = settings.topicTitle;
       agentsToggle.checked = settings.availableAgents;
+      documentIndexToggle.checked = settings.documentIndex ?? false;
       settingsStatus.textContent = text('设置已加载', 'Settings loaded');
       settingsStatus.dataset.state = 'ok';
     } catch {
@@ -214,6 +219,7 @@ if (!validBootstrap) {
         dateToggle.checked = saved.sessionDate;
         titleToggle.checked = saved.topicTitle;
         agentsToggle.checked = saved.availableAgents;
+        documentIndexToggle.checked = saved.documentIndex ?? false;
         settingsStatus.textContent = text('设置已保存', 'Settings saved');
         settingsStatus.dataset.state = 'ok';
       }
@@ -225,6 +231,7 @@ if (!validBootstrap) {
           dateToggle.checked = confirmed.sessionDate;
           titleToggle.checked = confirmed.topicTitle;
           agentsToggle.checked = confirmed.availableAgents;
+          documentIndexToggle.checked = confirmed.documentIndex;
           const saveApplied = confirmed[key] === enabled;
           settingsStatus.textContent = saveApplied
             ? text('保存响应未确认；已重新读取并确认设置', 'Save response was lost; settings were reread and confirmed')
@@ -256,6 +263,7 @@ if (!validBootstrap) {
   dateToggle.addEventListener('change', () => { void changeSetting('sessionDate', dateToggle.checked); });
   titleToggle.addEventListener('change', () => { void changeSetting('topicTitle', titleToggle.checked); });
   agentsToggle.addEventListener('change', () => { void changeSetting('availableAgents', agentsToggle.checked); });
+  documentIndexToggle.addEventListener('change', () => { void changeSetting('documentIndex', documentIndexToggle.checked); });
   updateSettingsControls();
   void loadSettings();
   document.addEventListener('visibilitychange', () => poller.setVisible(document.visibilityState === 'visible' && bridge.visible));

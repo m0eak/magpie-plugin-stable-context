@@ -250,3 +250,20 @@ test('renders only changed records by default and treats log text as text nodes'
   showAll.listeners.change();
   assert.equal(list.children.length, 4);
 });
+
+test('document index edits survive the reader with bounded preview-safe output', async () => {
+  await withDirectory(async (directory) => {
+    const oversized = 'fixed preview guidance '.repeat(600);
+    await writeFile(join(directory, 'session-date-filter-document-index.jsonl'), `${JSON.stringify(valid({
+      edits: [{ kind: 'agent_documents_index', action: 'replace', stage: 'document_index', before: '[redacted]', after: '<agent_documents_index>fixed guidance</agent_documents_index>', redacted: true }],
+    }))}\n`);
+    const result = await readDebugLogs(directory);
+    const edit = result.records[0]?.edits[0];
+    assert.equal(edit?.kind, 'agent_documents_index');
+    assert.equal(edit?.stage, 'document_index');
+    assert.equal(edit?.redacted, true);
+    assert.equal(edit?.before, '[redacted]');
+    assert.equal(edit?.after, '<agent_documents_index>fixed guidance</agent_documents_index>');
+    assert.equal(edit?.afterTruncated, false);
+  });
+});

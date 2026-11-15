@@ -25,7 +25,7 @@ async function waitUntil(predicate, label) {
 
 function makeDocument() {
   const elements = new Map();
-  for (const id of ['status','stale','total','processed','matched','unmatched','started','lastMatched','updated','refresh','dateLines','dateHits','titleLines','titleHits','agentHits','agentBlocks','timeBlocks','sessionDateEnabled','topicTitleEnabled','availableAgentsEnabled','settingsStatus','debugEnabled','debugStatus','debugDirectory']) {
+  for (const id of ['status','stale','total','processed','matched','unmatched','started','lastMatched','updated','refresh','dateLines','dateHits','titleLines','titleHits','agentHits','agentBlocks','documentIndexHits','documentIndexBlocks','timeBlocks','sessionDateEnabled','topicTitleEnabled','availableAgentsEnabled','documentIndexEnabled','settingsStatus','debugEnabled','debugStatus','debugDirectory']) {
     const listeners = new Map();
     elements.set(id, { id, textContent: ['total','processed','matched','unmatched'].includes(id) ? '—' : (['started','lastMatched','updated'].includes(id) ? '暂无' : ''), dataset: {}, style: { colorScheme: '', setProperty() {} }, attributes: {}, disabled: id === 'debugEnabled', title: '',
       addEventListener(type, fn) { listeners.set(type, fn); }, setAttribute(key, value) { this.attributes[key] = value; }, removeAttribute(key) { delete this.attributes[key]; },
@@ -138,7 +138,7 @@ test('debug UI reports disabled, rolls back failed saves, recovers and refreshes
   const dir = await mkdtemp(join(tmpdir(), 'session-date-debug-ui-'));
   const config = new DebugConfigStore({ dataDir: dir, pollMs: 60_000 });
   const writer = new DebugWriter({ directory: join(dir, 'debug'), runId: 'ui-integration' });
-  const settings = { sessionDate: true, topicTitle: true, availableAgents: false };
+  const settings = { sessionDate: true, topicTitle: true, availableAgents: false, documentIndex: false };
   const service = createService({
     store: { snapshot: () => good },
     configStore: { snapshot: () => settings, replace: async (value) => value },
@@ -349,7 +349,7 @@ test('root rejects non-read methods before rendering bootstrap; assets and root 
 });
 
 test('actual settings UI reconciles a lost save response and renders authoritative checkbox state', { skip: typeof Bun === 'undefined' }, async () => {
-  let settings = { sessionDate: true, topicTitle: true, availableAgents: false };
+  let settings = { sessionDate: true, topicTitle: true, availableAgents: false, documentIndex: false };
   const configStore = {
     snapshot: () => settings,
     async update(patch) { settings = Object.freeze({ ...settings, ...patch }); return settings; },
@@ -386,15 +386,15 @@ test('actual settings UI reconciles a lost save response and renders authoritati
     dateToggle.checked = false;
     dateToggle.fire('change');
     await waitUntil(() => ui.elements.get('settingsStatus').textContent.includes('确认设置'), 'reconciliation after a committed save response was lost');
-    assert.deepEqual(settings, { sessionDate: false, topicTitle: true, availableAgents: false });
+    assert.deepEqual(settings, { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
     assert.equal(dateToggle.checked, false);
     assert.equal(titleToggle.checked, true);
 
-    settings = { sessionDate: true, topicTitle: true, availableAgents: false };
+    settings = { sessionDate: true, topicTitle: true, availableAgents: false, documentIndex: false };
     titleToggle.checked = false;
     titleToggle.fire('change');
     await waitUntil(() => ui.elements.get('settingsStatus').textContent.includes('已保存'), 'successful save rendering');
-    assert.deepEqual(settings, { sessionDate: true, topicTitle: false, availableAgents: false });
+    assert.deepEqual(settings, { sessionDate: true, topicTitle: false, availableAgents: false, documentIndex: false });
     assert.equal(dateToggle.checked, true);
     assert.equal(titleToggle.checked, false);
     assert.equal(agentsToggle.checked, false);
@@ -402,14 +402,14 @@ test('actual settings UI reconciles a lost save response and renders authoritati
     agentsToggle.checked = true;
     agentsToggle.fire('change');
     await waitUntil(() => settings.availableAgents === true, 'agent list setting committed');
-    assert.deepEqual(settings, { sessionDate: true, topicTitle: false, availableAgents: true });
+    assert.deepEqual(settings, { sessionDate: true, topicTitle: false, availableAgents: true, documentIndex: false });
     assert.equal(agentsToggle.checked, true);
 
     titleToggle.checked = true;
     failNextPatch = true;
     titleToggle.fire('change');
     await waitUntil(() => ui.elements.get('settingsStatus').textContent.includes('保存未生效'), 'failed save reconciliation');
-    assert.deepEqual(settings, { sessionDate: true, topicTitle: false, availableAgents: true });
+    assert.deepEqual(settings, { sessionDate: true, topicTitle: false, availableAgents: true, documentIndex: false });
     assert.equal(dateToggle.checked, true);
     assert.equal(titleToggle.checked, false);
   } finally {
@@ -429,7 +429,7 @@ test('actual settings UI retries an initial settings read from the existing refr
         if (!String(url).includes('/api/settings')) return undefined;
         reads++;
         if (reads === 1) throw new Error('synthetic first read failure');
-        return { ok: true, json: async () => ({ settings: { sessionDate: false, topicTitle: true, availableAgents: false } }) };
+        return { ok: true, json: async () => ({ settings: { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false } }) };
       },
     });
     await waitUntil(() => ui.elements.get('settingsStatus').dataset.state === 'unavailable', 'initial settings read failure');
@@ -456,7 +456,7 @@ test('actual settings UI rereads an unconfirmed save from the refresh button', {
       if (init?.method === 'PATCH') throw new Error('synthetic lost save response');
       reads++;
       if (failReconcile && reads === 2) throw new Error('synthetic reconciliation read failure');
-      const settings = reads < 3 ? { sessionDate: true, topicTitle: false } : { sessionDate: false, topicTitle: true, availableAgents: false };
+      const settings = reads < 3 ? { sessionDate: true, topicTitle: false } : { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false };
       return { ok: true, json: async () => ({ settings }) };
     },
   });
@@ -493,7 +493,7 @@ test('actual settings UI queues refresh during save and applies the later author
         return new Promise((resolve) => { releaseSave = () => resolve({ ok: true, json: async () => ({ settings: { sessionDate: true, topicTitle: true, availableAgents: false } }) }); });
       }
       reads++;
-      const settings = reads === 1 ? { sessionDate: true, topicTitle: false } : { sessionDate: false, topicTitle: true, availableAgents: false };
+      const settings = reads === 1 ? { sessionDate: true, topicTitle: false } : { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false };
       return { ok: true, json: async () => ({ settings }) };
     },
   });

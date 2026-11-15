@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { withLobeHubGuide } from './fixtures/lobehub-platform.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,7 @@ import { FilterConfigStore } from '../src/filter-config.mjs';
 import { createRequestHook } from '../src/request.hooks.mjs';
 import { createService } from '../src/service-api.mjs';
 
-const valid = { sessionDate: false, topicTitle: true, availableAgents: false };
+const valid = { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false };
 const invalid = '{"sessionDate":';
 const makeStore = (dataDir) => new FilterConfigStore({ dataDir, schedule: () => null, cancel() {} });
 const writeConfig = (path, value) => writeFileSync(path, `${JSON.stringify(value)}\n`);
@@ -34,11 +35,11 @@ test('filter settings recover after repeated runtime parse failures, including u
     assert.deepEqual(store.snapshot(), valid);
     const hook = createRequestHook({ config: () => store, store: () => ({ record() {} }) });
     const prompt = { messages: [{ role: 'system', content: 'Current date: 2026-11-11\n| Topic Title | synthetic title |' }] };
-    const transformed = await hook(prompt, { protocol: 'chat' });
+    const transformed = await hook(withLobeHubGuide(prompt), { protocol: 'chat' });
     assert.match(transformed.messages[0].content, /Current date: 2026-11-11/);
     assert.doesNotMatch(transformed.messages[0].content, /Topic Title/);
-    assert.deepEqual(await store.update({ topicTitle: false }), { sessionDate: false, topicTitle: false, availableAgents: false });
-    assert.deepEqual(JSON.parse(readFileSync(store.path, 'utf8')), { sessionDate: false, topicTitle: false, availableAgents: false });
+    assert.deepEqual(await store.update({ topicTitle: false }), { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false });
+    assert.deepEqual(JSON.parse(readFileSync(store.path, 'utf8')), { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false });
   } finally {
     store.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -97,7 +98,7 @@ test('measurable request with unavailable settings is counted once without chang
     config: () => ({ snapshot: () => { settingsReads++; return null; } }),
     store: () => ({ record: (event) => events.push(event) }),
   });
-  const body = { messages: [{ role: 'system', content: 'Current date: 2026-11-11\n| Topic Title | synthetic title |' }] };
+  const body = withLobeHubGuide({ messages: [{ role: 'system', content: 'Current date: 2026-11-11\n| Topic Title | synthetic title |' }] });
   const original = structuredClone(body);
   assert.equal(await hook(body, { protocol: 'chat' }), undefined);
   await Promise.resolve();

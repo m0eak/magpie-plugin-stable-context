@@ -1,6 +1,7 @@
 import { filterRequest } from './protocols.mjs';
 import { getStatsStore } from './stats-store.mjs';
 import { inspectRequestBody } from './request-measurement.mjs';
+import { isLobeHubRequest } from './lobehub-request.mjs';
 import { getFilterConfig } from './filter-config.mjs';
 import { getDebugConfig } from './debug-config.mjs';
 import { getDebugWriter } from './debug-writer.mjs';
@@ -11,6 +12,7 @@ export function createRequestHook({ store = getStatsStore, config = getFilterCon
   return async function onRequest(body, ctx) {
     const protocol = ctx?.protocol;
     if (!SUPPORTED.has(protocol)) return undefined;
+    if (!isLobeHubRequest(body, ctx)) return undefined;
     const measurement = inspectRequestBody(body, protocol);
     if (!measurement.valid) return undefined;
 
@@ -36,8 +38,8 @@ export function createRequestHook({ store = getStatsStore, config = getFilterCon
     let result;
     try {
       const storedSettings = config().snapshot();
-      const settings = storedSettings && { ...storedSettings, availableAgents: storedSettings.availableAgents ?? false };
-      if (!settings || typeof settings.sessionDate !== 'boolean' || typeof settings.topicTitle !== 'boolean' || typeof settings.availableAgents !== 'boolean') {
+      const settings = storedSettings && { ...storedSettings, availableAgents: storedSettings.availableAgents ?? false, documentIndex: storedSettings.documentIndex ?? false };
+      if (!settings || typeof settings.sessionDate !== 'boolean' || typeof settings.topicTitle !== 'boolean' || typeof settings.availableAgents !== 'boolean' || typeof (settings.documentIndex ?? false) !== 'boolean') {
         if (debugSettings?.enabled === true) {
           try { writer?.emit?.({ kind: 'error', protocol, code: 'filter-settings-unavailable' }); } catch {}
         }
@@ -56,7 +58,11 @@ export function createRequestHook({ store = getStatsStore, config = getFilterCon
           },
         }
         : undefined;
-      result = protocols.filterRequest(body, protocol, settings, diagnostics);
+      result = protocols.filterRequest(body, protocol, {
+        ...settings,
+        documentIndex: settings.documentIndex === true,
+        lobeHubRequest: true,
+      }, diagnostics);
     } catch {
       if (measurement.measurable) recordStats({ matched: false, removedLines: 0, at });
       return undefined;
@@ -73,6 +79,8 @@ export function createRequestHook({ store = getStatsStore, config = getFilterCon
       topicTitleRemovedLines: result.topicTitleRemovedLines ?? 0,
       availableAgentsMatched: result.availableAgentsMatchedRequests > 0,
       availableAgentsReplacedBlocks: result.availableAgentsReplacedBlocks ?? 0,
+      agentDocumentsMatchedRequests: result.agentDocumentsMatchedRequests ?? 0,
+      agentDocumentsReplacedBlocks: result.agentDocumentsReplacedBlocks ?? 0,
       timeGuidanceInsertedBlocks: result.timeGuidanceInsertedBlocks ?? 0,
       at,
     });

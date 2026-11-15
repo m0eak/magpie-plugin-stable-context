@@ -1,5 +1,13 @@
 import { stripSessionDates, protectedMarkdownLines } from './matcher.mjs';
 
+export const AGENT_DOCUMENTS_GUIDANCE = `<agent_documents_index>
+When Agent Documents tools are available, use listDocuments with scope="currentTopic" for documents linked to this topic. Use scope="agent" with titleContains when looking for other documents owned by this agent.
+
+Read document content with readDocument using the returned id. Follow listing pagination and partial-read continuations when needed.
+
+If the tools are not active, discover or activate them through the available tool mechanism. If access is unavailable, state the limitation rather than guessing document contents.
+</agent_documents_index>`;
+
 export const AVAILABLE_AGENTS_GUIDANCE = `<available_agents>
 When Agent Management tools are available, use \`searchAgent\` with source="user" and an optional keyword to find workspace agents. Use \`getAgentDetail\` with agentId to inspect an agent when needed, and \`callAgent\` with agentId and instruction to delegate a task.
 </available_agents>`;
@@ -190,6 +198,47 @@ function replaceAgentContext(text, context, edits) {
   return { text: replaceRanges(text, ranges), blocks: 1 };
 }
 
+function replaceAgentDocumentsIndex(text, edits, environmentUser, lobeHubRequest) {
+  if (!lobeHubRequest) return { text, blocks: 0 };
+  const roots = parseFragment(text);
+  if (!roots) return { text, blocks: 0 };
+  const indexes = roots.filter((node) => node.name === 'agent_documents_index');
+  if (indexes.length !== 1 || indexes[0].attrs !== '' || indexes[0].children.length !== 0) {
+    return { text, blocks: 0 };
+  }
+  const index = indexes[0];
+  const indexText = text.slice(index.start, index.end);
+  if (indexText === AGENT_DOCUMENTS_GUIDANCE) return { text, blocks: 0 };
+  if (!indexText.includes('User-created docs, when present, are listed below — use readDocument(id) for full content.')) {
+    return { text, blocks: 0 };
+  }
+  const allowed = environmentUser
+    ? ENVIRONMENT_WRAPPERS
+    : new Set([...ENVIRONMENT_WRAPPERS, 'lobehub_platform_guides']);
+  if (roots.some((node) => !allowed.has(node.name))) return { text, blocks: 0 };
+  if (environmentUser && !roots.some((node) => node.name === 'agent_documents_index')) {
+    return { text, blocks: 0 };
+  }
+  for (let i = 1; i < roots.length; i += 1) {
+    if (text.slice(roots[i - 1].end, roots[i].start).trim() !== '') return { text, blocks: 0 };
+  }
+  if (environmentUser &&
+      (text.slice(0, roots[0].start).trim() !== '' || text.slice(roots.at(-1).end).trim() !== '')) {
+    return { text, blocks: 0 };
+  }
+  const protectedLines = protectedMarkdownLines(text);
+  if (protectedLines.has(text.lastIndexOf('\n', index.start - 1) + 1)) return { text, blocks: 0 };
+  edits?.addRange({
+    kind: 'agent_documents_index', action: 'replace', stage: 'document_index',
+    offset: index.start, source: text, start: index.start, end: index.end,
+    after: AGENT_DOCUMENTS_GUIDANCE,
+  });
+  return {
+    text: replaceRanges(text, [{ start: index.start, end: index.end, value: AGENT_DOCUMENTS_GUIDANCE }]),
+    blocks: 1,
+  };
+}
+
 function hasActiveTimeGuidance(text) {
   const protectedLines = protectedMarkdownLines(text);
   let cursor = 0;
@@ -210,6 +259,7 @@ export function transformPromptText(text, options = {}, context = {}) {
   const environmentUser = context.environmentUser === true;
   let output = text;
   let availableAgentsReplacedBlocks = 0;
+  let agentDocumentsReplacedBlocks = 0;
   const editCollector = options.__debugEnabled === true
     ? {
       values: [],
@@ -246,6 +296,11 @@ export function transformPromptText(text, options = {}, context = {}) {
     output = replaced.text;
     availableAgentsReplacedBlocks = replaced.blocks;
   }
+  if (options.documentIndex === true) {
+    const replaced = replaceAgentDocumentsIndex(output, editCollector, environmentUser, options.lobeHubRequest === true);
+    output = replaced.text;
+    agentDocumentsReplacedBlocks = replaced.blocks;
+  }
 
   const existingGuidance = hasActiveTimeGuidance(output);
   const dateReplacement = options.sessionDate !== false && !environmentUser && !existingGuidance
@@ -270,6 +325,7 @@ export function transformPromptText(text, options = {}, context = {}) {
     dateRemovedLines,
     topicTitleRemovedLines,
     availableAgentsReplacedBlocks,
+    agentDocumentsReplacedBlocks,
     timeGuidanceInsertedBlocks,
     ...(editCollector ? {
       edits: editCollector.values,

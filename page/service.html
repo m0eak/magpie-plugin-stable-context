@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>会话日期清理 / Session Date Filter</title>
+  <title>LobeHub 稳定上下文 / LobeHub Stable Context</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
   <main>
-    <header><div><h1>会话日期清理 <span aria-hidden="true">/</span> Session Date Filter</h1><p class="subtitle">提示词过滤与统计 · Prompt filters and statistics</p></div><button id="refresh" type="button" disabled aria-busy="true">手动刷新</button></header>
+    <header><div><h1>LobeHub 稳定上下文 <span aria-hidden="true">/</span> LobeHub Stable Context</h1><p class="subtitle">提示词过滤与统计 · Prompt filters and statistics</p></div><button id="refresh" type="button" disabled aria-busy="true">手动刷新</button></header>
     <div class="status-row"><p id="status" role="status" aria-live="polite" data-state="loading">正在加载…</p></div>
     <p id="stale" role="alert" aria-live="assertive"></p>
     <section class="hero" aria-label="累计移除行数"><strong id="total">—</strong><span>累计移除行数 / lines removed</span></section>
@@ -20,6 +20,7 @@
       <label><input id="sessionDateEnabled" type="checkbox" role="switch" disabled> <span>移除日期行 / Remove date lines</span></label>
       <label><input id="topicTitleEnabled" type="checkbox" role="switch" disabled> <span>移除话题标题行 / Remove topic title line</span></label>
       <label><input id="availableAgentsEnabled" type="checkbox" role="switch" disabled> <span>固定助手列表 / Stabilize agent list</span></label>
+       <label><input id="documentIndexEnabled" type="checkbox" role="switch" disabled> <span>固定文档索引 / Stabilize document index</span></label>
       <p id="settingsStatus" role="status" aria-live="polite">正在读取设置…</p>
     </section>
     <section class="settings" aria-label="调试日志设置">
@@ -42,6 +43,8 @@
       <div class="metric"><span>标题命中请求 / Title matched requests</span><strong id="titleHits">—</strong></div>
       <div class="metric"><span>助手列表命中请求 / Agent list matched requests</span><strong id="agentHits">—</strong></div>
       <div class="metric"><span>助手列表替换块数 / Agent list blocks replaced</span><strong id="agentBlocks">—</strong></div>
+       <div class="metric"><span>文档索引命中请求 / Document index matched requests</span><strong id="documentIndexHits">—</strong></div>
+       <div class="metric"><span>文档索引替换块数 / Document index blocks replaced</span><strong id="documentIndexBlocks">—</strong></div>
       <div class="metric"><span>固定时间提示插入数 / Time guidance blocks inserted</span><strong id="timeBlocks">—</strong></div>
     </section>
     <dl><dt>统计起始 / Started</dt><dd id="started">暂无</dd><dt>最近命中 / Last matched</dt><dd id="lastMatched">暂无</dd><dt>更新时间 / Updated</dt><dd id="updated">暂无</dd></dl>

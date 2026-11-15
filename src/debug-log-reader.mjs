@@ -5,9 +5,9 @@ import { redactText } from './debug-writer.mjs';
 
 const FILE_NAME = /^session-date-filter-[A-Za-z0-9-]+\.jsonl$/;
 const PROTOCOLS = new Set(['chat', 'responses', 'anthropic', 'gemini']);
-const EDIT_KINDS = new Set(['available_agents', 'agent_instruction', 'current_date', 'topic_title', 'tool_session_date']);
+const EDIT_KINDS = new Set(['available_agents', 'agent_instruction', 'current_date', 'topic_title', 'tool_session_date', 'agent_documents_index']);
 const EDIT_ACTIONS = new Set(['replace', 'delete', 'remove']);
-const EDIT_STAGES = new Set(['agent_context', 'prompt_metadata', 'session_dates']);
+const EDIT_STAGES = new Set(['agent_context', 'prompt_metadata', 'session_dates', 'document_index']);
 const ERROR_CODES = new Set(['filter-settings-unavailable', 'filter-transform-error', 'filter-error']);
 
 const MAX_SCAN = 512;

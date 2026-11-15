@@ -1,16 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterRequest } from '../src/protocols.mjs';
+import { COMPLETE_AGENT_MANAGEMENT_CONTEXT } from './fixtures/agent-management-context.mjs';
 
-const AGENTS_A = `<agent_management_context>
-  <instruction>Agent tools are available.</instruction>
-  <current_agent id="agt_self">Self</current_agent>
-  <available_models><provider id="p"><model id="m">Model</model></provider></available_models>
-  <available_agents>
-    <agent id="agt_a">Alpha - First description</agent>
-  </available_agents>
-  <available_plugins><plugin id="x">Plugin</plugin></available_plugins>
-</agent_management_context>`;
+const AGENTS_A = COMPLETE_AGENT_MANAGEMENT_CONTEXT;
 const AGENTS_B = AGENTS_A.replace('agt_a', 'agt_b').replace('Alpha - First description', 'Beta - Different description');
 const AVAILABLE_AGENTS_GUIDANCE = `<available_agents>
 When Agent Management tools are available, use \`searchAgent\` with source="user" and an optional keyword to find workspace agents. Use \`getAgentDetail\` with agentId to inspect an agent when needed, and \`callAgent\` with agentId and instruction to delegate a task.
@@ -68,7 +61,7 @@ test('old two-key config defaults the new independent option off', async () => {
   writeFileSync(path, JSON.stringify({ sessionDate: false, topicTitle: true }));
   const store = new FilterConfigStore({ dataDir: dir, schedule: () => null });
   try {
-    assert.deepEqual(store.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false });
+    assert.deepEqual(store.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
     assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { sessionDate: false, topicTitle: true });
   } finally {
     store.close();

@@ -3,7 +3,8 @@ import { transformPromptText } from './stable-context.mjs';
 const SUPPORTED_PROTOCOLS = new Set(['chat', 'responses', 'anthropic', 'gemini']);
 const ZERO = (debug = false) => ({
   changed: false, removedLines: 0, dateRemovedLines: 0, topicTitleRemovedLines: 0,
-  availableAgentsMatchedRequests: 0, availableAgentsReplacedBlocks: 0, timeGuidanceInsertedBlocks: 0,
+  availableAgentsMatchedRequests: 0, availableAgentsReplacedBlocks: 0,
+  agentDocumentsMatchedRequests: 0, agentDocumentsReplacedBlocks: 0, timeGuidanceInsertedBlocks: 0,
   ...(debug ? { edits: [], omittedEdits: 0 } : {}),
 });
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -13,6 +14,8 @@ function add(into, value) {
   into.dateRemovedLines += value.dateRemovedLines ?? 0;
   into.topicTitleRemovedLines += value.topicTitleRemovedLines ?? 0;
   into.availableAgentsReplacedBlocks += value.availableAgentsReplacedBlocks ?? 0;
+  into.agentDocumentsMatchedRequests += value.agentDocumentsMatchedRequests ?? 0;
+  into.agentDocumentsReplacedBlocks += value.agentDocumentsReplacedBlocks ?? 0;
   into.timeGuidanceInsertedBlocks += value.timeGuidanceInsertedBlocks ?? 0;
   if (Array.isArray(into.edits) && Array.isArray(value.edits)) {
     const remaining = Math.max(0, 16 - into.edits.length);
@@ -283,11 +286,12 @@ export function filterRequest(body, protocol, options = {}, diagnostics = {}) {
         edits: result.edits ?? [],
         omittedEdits: result.omittedEdits ?? 0,
       };
-      try { diagnostics.onEdit(event); } catch { /* Diagnostics never change the selected body. */ }
+      try { diagnostics.onEdit({ ...event, agentDocumentsReplacedBlocks: result.agentDocumentsReplacedBlocks ?? 0, agentDocumentsMatchedRequests: (result.agentDocumentsReplacedBlocks ?? 0) > 0 ? 1 : 0 }); } catch { /* Diagnostics never change the selected body. */ }
     }
     const response = {
       ...result,
       availableAgentsMatchedRequests: result.availableAgentsReplacedBlocks > 0 ? 1 : 0,
+      agentDocumentsMatchedRequests: result.agentDocumentsReplacedBlocks > 0 ? 1 : 0,
       supported: true,
     };
     delete response.edits;

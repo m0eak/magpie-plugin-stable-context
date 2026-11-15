@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { withLobeHubGuide } from './fixtures/lobehub-platform.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, open as fsOpen, readFile, readdir, stat, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -136,7 +137,7 @@ test('default debug writer is used by the request hook and debug access failures
       store: () => ({ record: () => { settingsEvents += 1; } }),
       now: () => new Date('2026-11-12T00:00:00.000Z'),
     });
-    const result = await hook({ messages: [{ role: 'system', content: 'Current date: 2026-11-12' }] }, { protocol: 'chat' });
+    const result = await hook(withLobeHubGuide({ messages: [{ role: 'system', content: 'Current date: 2026-11-12' }] }), { protocol: 'chat' });
     assert.equal(result.messages[0].content.includes('Current date: 2026-11-12'), false);
     await writer.flush();
     await writer.close();
@@ -161,7 +162,7 @@ test('default debug writer is used by the request hook and debug access failures
         store: () => ({ record: () => { settingsEvents += 1; } }),
         now: () => new Date('2026-11-12T00:00:00.000Z'),
       });
-      const fallback = await throwingHook({ messages: [{ role: 'system', content: 'Current date: 2026-11-12' }] }, { protocol: 'chat' });
+      const fallback = await throwingHook(withLobeHubGuide({ messages: [{ role: 'system', content: 'Current date: 2026-11-12' }] }), { protocol: 'chat' });
       assert.equal(fallback.messages[0].content.includes('Current date: 2026-11-12'), false);
     }
     assert.equal(settingsEvents, 6);
@@ -411,11 +412,25 @@ test('two real child processes serialize JSONL writes through the shared directo
     await mkdir(staleLock, { mode: 0o700 });
     await writeFile(join(staleLock, 'owner.json'), JSON.stringify({ pid: deadPid, token: 'stale-before-race' }), { mode: 0o600 });
     const run = (id) => new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [fixture.pathname, dir, id], { stdio: 'ignore' });
+      const child = spawn(process.execPath, [fixture.pathname, dir, id], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
       child.once('error', reject);
-      child.once('exit', (code) => code === 0 ? resolve() : reject(new Error(`child-exit-${code}`)));
+      child.once('exit', (code) => {
+        if (code !== 0) return reject(new Error(`child-exit-${code}: ${stderr}`));
+        try {
+          const status = JSON.parse(stdout.trim());
+          if (status.writtenRequests !== 1) return reject(new Error('child-did-not-write-request'));
+          resolve(status);
+        } catch {
+          reject(new Error('child-status-invalid'));
+        }
+      });
     });
-    await Promise.all([run('run-one'), run('run-two')]);
+    const statuses = await Promise.all([run('run-one'), run('run-two')]);
+    assert.deepEqual(statuses.map(({ writtenRequests }) => writtenRequests), [1, 1]);
     const files = (await readdir(dir)).filter((name) => name.endsWith('.jsonl'));
     assert.equal(files.length, 2);
     const rows = await Promise.all(files.map(async (name) => JSON.parse((await readFile(join(dir, name), 'utf8')).trim())));

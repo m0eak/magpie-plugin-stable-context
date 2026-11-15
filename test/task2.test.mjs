@@ -13,15 +13,17 @@ import { validateStats } from '../src/stats-ui.mjs';
 import { FilterConfigStore } from '../src/filter-config.mjs';
 import { configureFilterConfig, resetFilterConfigForTests } from '../src/filter-config.mjs';
 import { AVAILABLE_AGENTS_GUIDANCE } from '../src/stable-context.mjs';
+import { LOBEHUB_PLATFORM_GUIDE } from './fixtures/lobehub-platform.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const testDataRoot = join(root, 'test-data', `task2-${process.pid}`);
 const dateLine = 'Session date: Tuesday, November 3, 2026';
 const target = `<tools description="The tools you can use below">\n<tool name="Memory">\n<tool.instructions>You have access to the Memory Tool.\n<session_context>\n${dateLine}\nConversation language: en\n</session_context>\n</tool.instructions>\n</tool>\n</tools>`;
+const lobehubTarget = `${LOBEHUB_PLATFORM_GUIDE}\n${target}`;
 const timeGuidance = `<current_time_guidance>\nWhen the task requires the current date or time, use an available time tool or run \`date\` if shell access is available. Use the user's specified timezone; otherwise use the runtime's configured timezone. Do not infer the current date or time from older conversation messages. If the current time cannot be verified, say so.\n</current_time_guidance>`;
-const clean = target.replace(`${dateLine}\n`, `${timeGuidance}\n`);
+const clean = lobehubTarget.replace(`${dateLine}\n`, `${timeGuidance}\n`);
 
-function legacyStats(stats) { const { dateMatchedRequests, dateRemovedLines, topicTitleMatchedRequests, topicTitleRemovedLines, availableAgentsMatchedRequests, availableAgentsReplacedBlocks, timeGuidanceInsertedBlocks, ...legacy } = stats; return legacy; }
+function legacyStats(stats) { const { dateMatchedRequests, dateRemovedLines, topicTitleMatchedRequests, topicTitleRemovedLines, availableAgentsMatchedRequests, availableAgentsReplacedBlocks, agentDocumentsMatchedRequests, agentDocumentsReplacedBlocks, timeGuidanceInsertedBlocks, ...legacy } = stats; return legacy; }
 
 async function freshDir(name) {
   const dir = join(testDataRoot, name);
@@ -34,10 +36,10 @@ test('onRequest filters a supported body without mutating it and records one mat
   const dir = await freshDir('hook');
   const store = new StatsStore({ dataDir: dir, now: () => new Date('2026-11-04T00:00:00.000Z'), autoFlush: false });
   const hook = createRequestHook({ store, now: () => new Date('2026-11-04T00:00:00.000Z') });
-  const original = { model: 'fixture-model', messages: [{ role: 'system', content: target }] };
+  const original = { model: 'fixture-model', messages: [{ role: 'system', content: lobehubTarget }] };
   const result = await hook(original, { protocol: 'chat' });
   assert.equal(result.messages[0].content, clean);
-  assert.equal(original.messages[0].content, target);
+  assert.equal(original.messages[0].content, lobehubTarget);
   assert.deepEqual(legacyStats((await store.snapshot()).stats), {
     processedRequests: 1, matchedRequests: 1, removedLines: 1, unmatchedRequests: 0,
     startedAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z', lastMatchedAt: '2026-11-04T00:00:00.000Z',
@@ -50,10 +52,10 @@ test('onRequest counts each supported protocol request once', async () => {
   const store = new StatsStore({ dataDir: dir, now: () => new Date('2026-11-04T03:20:00.000Z'), autoFlush: false });
   const hook = createRequestHook({ store, now: () => new Date('2026-11-04T03:20:00.000Z') });
   const bodies = [
-    ['chat', { messages: [{ role: 'user', content: 'plain' }] }],
-    ['responses', { input: [{ type: 'message', role: 'user', content: 'plain' }] }],
-    ['anthropic', { messages: [{ role: 'user', content: 'plain' }] }],
-    ['gemini', { contents: [{ role: 'user', parts: [{ text: 'plain' }] }] }],
+    ['chat', { messages: [{ role: 'system', content: LOBEHUB_PLATFORM_GUIDE }, { role: 'user', content: 'plain' }] }],
+    ['responses', { input: [{ type: 'message', role: 'system', content: [{ type: 'input_text', text: LOBEHUB_PLATFORM_GUIDE }] }, { type: 'message', role: 'user', content: 'plain' }] }],
+    ['anthropic', { system: LOBEHUB_PLATFORM_GUIDE, messages: [{ role: 'user', content: 'plain' }] }],
+    ['gemini', { systemInstruction: { parts: [{ text: LOBEHUB_PLATFORM_GUIDE }] }, contents: [{ role: 'user', parts: [{ text: 'plain' }] }] }],
   ];
   for (const [protocol, body] of bodies) assert.equal(await hook(body, { protocol }), undefined);
   const { stats } = store.snapshot();
@@ -91,7 +93,7 @@ test('pure available-agent replacement is returned by the hook and counted by bl
     await settings.replace({ sessionDate: false, topicTitle: false, availableAgents: true });
     const store = new StatsStore({ dataDir: dir, autoFlush: false });
     const hook = createRequestHook({ store, now: () => new Date('2026-11-04T03:20:00.000Z') });
-    const source = `<agent_management_context><instruction>Instructions</instruction><current_agent id="a">Agent</current_agent><available_models>Models</available_models><available_agents><agent id="a">First</agent><agent id="b">Second</agent></available_agents><available_plugins>Plugins</available_plugins></agent_management_context>`;
+    const source = `${LOBEHUB_PLATFORM_GUIDE}\n<agent_management_context><instruction>Instructions</instruction><current_agent id="a">Agent</current_agent><available_models>Models</available_models><available_agents><agent id="a">First</agent><agent id="b">Second</agent></available_agents><available_plugins>Plugins</available_plugins></agent_management_context>`;
     const body = { messages: [{ role: 'system', content: source }] };
     const transformed = await hook(body, { protocol: 'chat' });
     assert.ok(transformed.messages[0].content.includes(AVAILABLE_AGENTS_GUIDANCE));
@@ -148,23 +150,25 @@ for (const [label, protocol, body] of [
 test('request measurement accepts valid chat/Responses/Anthropic/Gemini tool histories and continuations', async () => {
   const cases = [
     ['chat', { messages: [
+      { role: 'system', content: LOBEHUB_PLATFORM_GUIDE },
       { role: 'user', content: [{ type: 'text', text: 'find a value' }, { type: 'image_url', image_url: { url: 'https://example.invalid/picture.png' } }] },
       { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: JSON.stringify({ id: 1 }) } }] },
       { role: 'tool', tool_call_id: 'call_1', content: 'value' },
       { role: 'assistant', content: 'done' },
     ] }],
     ['responses', { previous_response_id: 'resp_previous', input: [
+      { type: 'message', role: 'system', content: [{ type: 'input_text', text: LOBEHUB_PLATFORM_GUIDE }] },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'calling tool' }] },
       { type: 'function_call', call_id: 'call_2', name: 'lookup', arguments: JSON.stringify({ id: 1 }) },
       { type: 'function_call_output', call_id: 'call_2', output: 'value' },
       { type: 'reasoning', summary: [{ type: 'summary_text', text: 'done' }] },
     ] }],
-    ['responses', { previous_response_id: 'resp_previous' }],
-    ['anthropic', { system: [{ type: 'text', text: 'be concise', cache_control: { type: 'ephemeral' } }], messages: [
+    ['responses', { previous_response_id: 'resp_previous', input: [{ type: 'message', role: 'system', content: [{ type: 'input_text', text: LOBEHUB_PLATFORM_GUIDE }] }] }],
+    ['anthropic', { system: [{ type: 'text', text: LOBEHUB_PLATFORM_GUIDE }, { type: 'text', text: 'be concise', cache_control: { type: 'ephemeral' } }], messages: [
       { role: 'assistant', content: [{ type: 'tool_use', id: 'tool_1', name: 'lookup', input: { id: 1 } }] },
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool_1', content: 'value' }] },
     ] }],
-    ['gemini', { systemInstruction: { parts: [{ text: target }] }, contents: [
+    ['gemini', { systemInstruction: { parts: [{ text: lobehubTarget }] }, contents: [
       { role: 'user', parts: [{ text: 'find a value' }] },
       { role: 'model', parts: [{ functionCall: { name: 'lookup', args: { id: 1 } } }] },
       { role: 'model', parts: [{ functionResponse: { name: 'lookup', response: { value: 1 } } }] },
@@ -179,7 +183,7 @@ test('request measurement accepts valid chat/Responses/Anthropic/Gemini tool his
     const result = await hook(body, { protocol });
     if (protocol === 'gemini') {
       assert.equal(result.systemInstruction.parts[0].text, clean);
-      assert.equal(body.systemInstruction.parts[0].text, target);
+      assert.equal(body.systemInstruction.parts[0].text, lobehubTarget);
     } else {
       assert.equal(result, undefined);
       assert.deepEqual(body, original);
@@ -202,7 +206,7 @@ test('onRequest returns undefined for an unchanged supported body and increments
   const dir = await freshDir('unmatched');
   const store = new StatsStore({ dataDir: dir, autoFlush: false });
   const hook = createRequestHook({ store });
-  const body = { messages: [{ role: 'user', content: target }] };
+  const body = { messages: [{ role: 'system', content: LOBEHUB_PLATFORM_GUIDE }, { role: 'user', content: 'Ordinary user message with no prompt edits.' }] };
   assert.equal(await hook(body, { protocol: 'chat' }), undefined);
   assert.equal((await store.snapshot()).stats.unmatchedRequests, 1);
   await store.close();
@@ -224,7 +228,7 @@ test('onRequest ignores unsupported and malformed request inputs without countin
 test('onRequest fail-opens an unexpected matcher error without logging or leaking it', async () => {
   const dir = await freshDir('matcher-error');
   const store = new StatsStore({ dataDir: dir, autoFlush: false });
-  const body = { messages: [{ role: 'system', content: target }] };
+  const body = { messages: [{ role: 'system', content: lobehubTarget }] };
   const broken = { filterRequest() { throw new Error('fixture secret body and key'); } };
   const hook = createRequestHook({ store, protocols: broken });
   assert.equal(await hook(body, { protocol: 'chat' }), undefined);
@@ -237,8 +241,8 @@ test('parallel requests aggregate exact processed, matched and removed-line coun
   const dir = await freshDir('concurrent-hook');
   const store = new StatsStore({ dataDir: dir, autoFlush: false });
   const hook = createRequestHook({ store });
-  const matched = { messages: [{ role: 'system', content: `${target}\n${target}` }] };
-  const misses = { messages: [{ role: 'user', content: target }] };
+  const matched = { messages: [{ role: 'system', content: `${LOBEHUB_PLATFORM_GUIDE}\n${target}\n${target}` }] };
+  const misses = { messages: [{ role: 'system', content: LOBEHUB_PLATFORM_GUIDE }, { role: 'user', content: 'Ordinary user message with no prompt edits.' }] };
   await Promise.all(Array.from({ length: 80 }, (_, i) => hook(i % 2 ? matched : misses, { protocol: 'chat' })));
   const stats = (await store.snapshot()).stats;
   assert.equal(stats.processedRequests, 80);
@@ -275,7 +279,7 @@ test('lock failures keep pending, yield the event loop and retry without manual 
 
   const runtime = new StatsStore({ dataDir: dir, autoFlush: false });
   const hook = createRequestHook({ store: runtime, now: () => new Date('2026-11-04T04:30:00.000Z') });
-  const hookBody = { messages: [{ role: 'system', content: target }] };
+  const hookBody = { messages: [{ role: 'system', content: lobehubTarget }] };
   const hookStartedAt = performance.now();
   const transformed = await hook(hookBody, { protocol: 'chat' });
   const hookMs = performance.now() - hookStartedAt;
@@ -560,7 +564,7 @@ test('invalid store directory degrades safely and does not block request process
   await writeFile(notDirectory, 'x', { mode: 0o600 });
   const store = new StatsStore({ dataDir: notDirectory, autoFlush: false });
   const hook = createRequestHook({ store });
-  const body = { messages: [{ role: 'system', content: target }] };
+  const body = { messages: [{ role: 'system', content: lobehubTarget }] };
   const result = await hook(body, { protocol: 'chat' });
   assert.equal(result.messages[0].content, clean);
   const snapshot = await store.snapshot();
@@ -586,7 +590,7 @@ test('HTTP service is read-only, allows only null/same origin and hides storage 
     assert.equal(sameOrigin.status, 200);
     assert.equal(sameOrigin.headers.get('access-control-allow-origin'), `http://127.0.0.1:${address.port}`);
     const json = await stats.json();
-    assert.deepEqual(Object.keys(json.stats).sort(), ['lastMatchedAt', 'matchedRequests', 'processedRequests', 'removedLines', 'startedAt', 'unmatchedRequests', 'updatedAt', 'dateMatchedRequests', 'dateRemovedLines', 'topicTitleMatchedRequests', 'topicTitleRemovedLines', 'availableAgentsMatchedRequests', 'availableAgentsReplacedBlocks', 'timeGuidanceInsertedBlocks'].sort());
+    assert.deepEqual(Object.keys(json.stats).sort(), ['lastMatchedAt', 'matchedRequests', 'processedRequests', 'removedLines', 'startedAt', 'unmatchedRequests', 'updatedAt', 'dateMatchedRequests', 'dateRemovedLines', 'topicTitleMatchedRequests', 'topicTitleRemovedLines', 'availableAgentsMatchedRequests', 'availableAgentsReplacedBlocks', 'agentDocumentsMatchedRequests', 'agentDocumentsReplacedBlocks', 'timeGuidanceInsertedBlocks'].sort());
     const options = await fetch(new URL('/api/stats', address), { method: 'OPTIONS', headers: { Origin: 'null', 'Access-Control-Request-Method': 'GET' } });
     assert.equal(options.status, 204);
     assert.equal(options.headers.get('access-control-allow-methods'), 'GET, OPTIONS');
@@ -697,7 +701,7 @@ test('plugin server bind failure degrades statistics but keeps the request hook 
     assert.equal(JSON.stringify(warnings).includes(String(owner.port)), false);
 
     const hook = await import('../src/request.hooks.mjs');
-    const request = { messages: [{ role: 'system', content: target }] };
+    const request = { messages: [{ role: 'system', content: lobehubTarget }] };
     const transformed = await hook.onRequest(request, { protocol: 'chat' });
     assert.equal(transformed.messages[0].content, clean);
     await Promise.resolve();
@@ -950,13 +954,13 @@ test('settings API authenticates reads and writes, validates booleans, and persi
     assert.equal((await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionDate: false, topicTitle: false, availableAgents: false }) })).status, 401);
     const invalid = await fetch(url, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ sessionDate: 0, topicTitle: false }) });
     assert.equal(invalid.status, 400);
-    const saved = await fetch(url, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ sessionDate: false, topicTitle: true, availableAgents: false }) });
+    const saved = await fetch(url, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false }) });
     assert.equal(saved.status, 200);
-    assert.deepEqual((await saved.json()).settings, { sessionDate: false, topicTitle: true, availableAgents: false });
+    assert.deepEqual((await saved.json()).settings, { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
     const read = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
-    assert.deepEqual((await read.json()).settings, { sessionDate: false, topicTitle: true, availableAgents: false });
+    assert.deepEqual((await read.json()).settings, { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
     const reloaded = new FilterConfigStore({ dataDir: dir });
-    assert.deepEqual(reloaded.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false });
+    assert.deepEqual(reloaded.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
     reloaded.close();
   } finally { await service.stop(); config.close(); }
 });

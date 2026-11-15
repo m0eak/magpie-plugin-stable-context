@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { LOBEHUB_PLATFORM_GUIDE } from './fixtures/lobehub-platform.mjs';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -59,17 +60,17 @@ test('configuration is strictly boolean, atomically persisted, and survives a ne
   try {
     const first = new FilterConfigStore({ dataDir: dir, schedule: (fn) => (timers.push(fn), null), cancel() {} });
     const secondHost = new FilterConfigStore({ dataDir: dir, schedule: () => null, cancel() {} });
-    assert.deepEqual(first.snapshot(), { sessionDate: true, topicTitle: true, availableAgents: false });
+    assert.deepEqual(first.snapshot(), { sessionDate: true, topicTitle: true, availableAgents: false, documentIndex: false });
     await assert.rejects(first.update({ sessionDate: 0 }), /known boolean fields/);
-    assert.deepEqual(await first.update({ sessionDate: false }), { sessionDate: false, topicTitle: true, availableAgents: false });
-    assert.deepEqual(await secondHost.update({ topicTitle: false }), { sessionDate: false, topicTitle: false, availableAgents: false }, 'a stale page changes only its explicit field');
+    assert.deepEqual(await first.update({ sessionDate: false }), { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
+    assert.deepEqual(await secondHost.update({ topicTitle: false }), { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false }, 'a stale page changes only its explicit field');
     const child = spawnSync(process.execPath, [join(process.cwd(), 'test/fixtures/filter-config-writer.mjs'), dir, JSON.stringify({ sessionDate: true })], { encoding: 'utf8' });
     assert.equal(child.status, 0, child.stderr);
-    assert.deepEqual(secondHost.snapshot(), { sessionDate: false, topicTitle: false, availableAgents: false }, 'other process changes are observed on refresh, not mid-request');
+    assert.deepEqual(secondHost.snapshot(), { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false }, 'other process changes are observed on refresh, not mid-request');
     assert.equal(secondHost.refresh(), true);
-    assert.deepEqual(secondHost.snapshot(), { sessionDate: true, topicTitle: false, availableAgents: false });
+    assert.deepEqual(secondHost.snapshot(), { sessionDate: true, topicTitle: false, availableAgents: false, documentIndex: false });
     const restarted = new FilterConfigStore({ dataDir: dir, schedule: () => null, cancel() {} });
-    assert.deepEqual(restarted.snapshot(), { sessionDate: true, topicTitle: false, availableAgents: false });
+    assert.deepEqual(restarted.snapshot(), { sessionDate: true, topicTitle: false, availableAgents: false, documentIndex: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -78,7 +79,7 @@ test('first save creates a missing data directory before locking', async () => {
   const dir = join(root, 'not-created-yet');
   try {
     const store = new FilterConfigStore({ dataDir: dir, schedule: () => null, cancel() {} });
-    assert.deepEqual(await store.update({ sessionDate: false }), { sessionDate: false, topicTitle: true, availableAgents: false });
+    assert.deepEqual(await store.update({ sessionDate: false }), { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
     store.close();
     assert.ok(existsSync(join(dir, 'filter-config.json')));
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -98,7 +99,7 @@ test('a live lock is retained, timed out asynchronously, and does not block host
     clearInterval(heartbeat);
     assert.ok(heartbeats > 2, 'the event loop continued to run while waiting');
     assert.ok(existsSync(join(lockPath, 'owner.json')), 'a live owner lock must not be removed');
-    assert.deepEqual(store.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false }, 'failed save leaves in-memory settings untouched');
+    assert.deepEqual(store.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false }, 'failed save leaves in-memory settings untouched');
   } finally {
     rmSync(lockPath, { recursive: true, force: true });
     store.close();
@@ -114,7 +115,7 @@ test('a lock owned by an exited process is reclaimed and the save completes', as
     const lockPath = `${store.path}.lock`;
     const child = spawnSync(process.execPath, [join(process.cwd(), 'test/fixtures/filter-config-abandoned-lock.mjs'), lockPath], { encoding: 'utf8' });
     assert.equal(child.status, 0, child.stderr);
-    assert.deepEqual(await store.update({ topicTitle: false }), { sessionDate: false, topicTitle: false, availableAgents: false });
+    assert.deepEqual(await store.update({ topicTitle: false }), { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false });
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -168,7 +169,7 @@ test('recovery guard serializes stale reclaimers and preserves a replacement liv
     const results = await Promise.allSettled([waitingA, waitingB]);
     assert.ok(results.every((result) => result.status === 'rejected' && /Timed out waiting/.test(result.reason.message)));
     assert.equal(JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')).token, 'external-live-owner-for-review');
-    assert.deepEqual(first.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false }, 'neither reaper entered its update while writer C owned the lock');
+    assert.deepEqual(first.snapshot(), { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false }, 'neither reaper entered its update while writer C owned the lock');
   } finally {
     resumeReaperResolve();
     fs.rmSync = originalRmSync;
@@ -225,7 +226,7 @@ test('simultaneous hosts changing separate settings merge both updates', async (
       return existsSync(errorPath) ? fs.readFileSync(errorPath, 'utf8') : '';
     }).join('\n'));
     const persisted = new FilterConfigStore({ dataDir: dir, schedule: () => null, cancel() {} });
-    assert.deepEqual(persisted.snapshot(), { sessionDate: false, topicTitle: false, availableAgents: false });
+    assert.deepEqual(persisted.snapshot(), { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false });
     persisted.close();
   } finally {
     writeFileSync(gatePath, 'go');
@@ -242,7 +243,10 @@ test('request hook reads one configuration snapshot and records actual category 
     config: () => ({ snapshot: () => { reads += 1; return { sessionDate: true, topicTitle: false }; } }),
     now: () => new Date('2026-11-11T00:00:00.000Z'),
   });
-  const body = { messages: [{ role: 'system', content: `${date}\n${titleReal}` }] };
+  const body = { messages: [
+    { role: 'system', content: `${date}\n${titleReal}` },
+    { role: 'developer', content: LOBEHUB_PLATFORM_GUIDE },
+  ] };
   const result = await hook(body, { protocol: 'chat' });
   assert.equal(reads, 1);
   assert.equal(result.messages[0].content, `${timeGuidance}\n${titleReal}`);
@@ -259,7 +263,7 @@ test('date switch controls both Current date metadata and the supported Memory S
   assert.equal(enabled.removedLines, 2);
   assert.equal(enabled.dateRemovedLines, 2);
   assert.doesNotMatch(enabled.body.messages[0].content, /Current date:|Session date:/);
-  const disabled = filterRequest(body, 'chat', { sessionDate: false, topicTitle: false, availableAgents: false });
+  const disabled = filterRequest(body, 'chat', { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false });
   assert.equal(disabled.removedLines, 0);
   assert.equal(disabled.body, body);
 });
@@ -271,7 +275,7 @@ test('settings page client refuses to treat failed saves as applied settings', a
     captured = init;
     return { ok: false, status: 503, json: async () => ({ error: 'failed' }) };
   };
-  await assert.rejects(saveFilterSettings({ sessionDate: false, topicTitle: true, availableAgents: false }, { fetcher }), /could not be saved/);
+  await assert.rejects(saveFilterSettings({ sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false }, { fetcher }), /could not be saved/);
   assert.equal(captured.method, 'PATCH');
   assert.equal(captured.headers.Authorization, `Bearer ${'a'.repeat(64)}`);
   await assert.rejects(readFilterSettings({ fetcher }), /could not be loaded/);
@@ -281,9 +285,9 @@ test('settings page client refuses to treat failed saves as applied settings', a
 test('settings PATCH accepts authoritative merged state and validates only patched fields', async () => {
   setServiceToken('a'.repeat(64));
   let request;
-  const response = { ok: true, json: async () => ({ settings: { sessionDate: false, topicTitle: false, availableAgents: false } }) };
+  const response = { ok: true, json: async () => ({ settings: { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false } }) };
   const fetcher = async (_url, init) => { request = init; return response; };
-  assert.deepEqual(await saveFilterSettings({ sessionDate: false }, { fetcher }), { sessionDate: false, topicTitle: false, availableAgents: false });
+  assert.deepEqual(await saveFilterSettings({ sessionDate: false }, { fetcher }), { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false });
   assert.equal(request.method, 'PATCH');
   assert.deepEqual(JSON.parse(request.body), { sessionDate: false });
   const mismatch = async () => ({ ok: true, json: async () => ({ settings: { sessionDate: true, topicTitle: false } }) });
@@ -295,11 +299,11 @@ test('settings reader accepts exact legacy/current key sets and rejects unknown 
   const reply = (settings) => async () => ({ ok: true, json: async () => ({ settings }) });
   assert.deepEqual(
     await readFilterSettings({ fetcher: reply({ sessionDate: true, topicTitle: false }) }),
-    { sessionDate: true, topicTitle: false, availableAgents: false },
+    { sessionDate: true, topicTitle: false, availableAgents: false, documentIndex: false },
   );
   assert.deepEqual(
     await readFilterSettings({ fetcher: reply({ sessionDate: true, topicTitle: false, availableAgents: true }) }),
-    { sessionDate: true, topicTitle: false, availableAgents: true },
+    { sessionDate: true, topicTitle: false, availableAgents: true, documentIndex: false },
   );
   for (const invalid of [
     { sessionDate: true, topicTitle: false, unexpected: true },

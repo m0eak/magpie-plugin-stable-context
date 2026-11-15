@@ -82,7 +82,7 @@ test('poller marks initial network failure unavailable, keeps stale success, tim
 test('manifest and initial page use the real page bridge service handoff', async () => {
   const root = resolve(new URL('..', import.meta.url).pathname);
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  assert.deepEqual(pkg['magpie'].page, { title: 'Session Date Filter', titles: { zh: '会话日期清理' }, file: 'page/index.html', service: { port: 3479, option: 'sessionDateFilterPort' } });
+  assert.deepEqual(pkg['magpie'].page, { title: 'LobeHub Stable Context', titles: { zh: 'LobeHub 稳定上下文' }, file: 'page/index.html', service: { port: 3479, option: 'sessionDateFilterPort' } });
   assert.equal(pkg['magpie'].options, undefined);
   const html = await readFile(join(root, 'page/index.html'), 'utf8');
   const boot = await readFile(join(root, 'page/boot.js'), 'utf8');
@@ -121,7 +121,7 @@ test('service serves fixed assets and read-only authenticated API with proxy CSP
 });
 
 test('settings PATCH merges explicit fields, PUT replaces all fields, and writes require authentication', { skip: typeof Bun === 'undefined' }, async () => {
-  let settings = { sessionDate: true, topicTitle: true, availableAgents: false };
+  let settings = { sessionDate: true, topicTitle: true, availableAgents: false, documentIndex: false };
   const configStore = {
     snapshot: () => settings,
     async update(patch) { settings = Object.freeze({ ...settings, ...patch }); return settings; },
@@ -133,12 +133,12 @@ test('settings PATCH merges explicit fields, PUT replaces all fields, and writes
     const headers = { Authorization: `Bearer ${'a'.repeat(64)}`, Origin: 'null', 'Content-Type': 'application/json' };
     const dateChange = await fetch(new URL('/api/settings', root), { method: 'PATCH', headers, body: JSON.stringify({ sessionDate: false }) });
     assert.equal(dateChange.status, 200);
-    assert.deepEqual((await dateChange.json()).settings, { sessionDate: false, topicTitle: true, availableAgents: false });
+    assert.deepEqual((await dateChange.json()).settings, { sessionDate: false, topicTitle: true, availableAgents: false, documentIndex: false });
     const titleChange = await fetch(new URL('/api/settings', root), { method: 'PATCH', headers, body: JSON.stringify({ topicTitle: false }) });
-    assert.deepEqual((await titleChange.json()).settings, { sessionDate: false, topicTitle: false, availableAgents: false });
+    assert.deepEqual((await titleChange.json()).settings, { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false });
     assert.equal((await fetch(new URL('/api/settings', root), { method: 'PATCH', headers, body: JSON.stringify({ unknown: false }) })).status, 400);
-    const replace = await fetch(new URL('/api/settings', root), { method: 'PUT', headers, body: JSON.stringify({ sessionDate: true, topicTitle: true, availableAgents: false }) });
-    assert.deepEqual((await replace.json()).settings, { sessionDate: true, topicTitle: true, availableAgents: false });
+    const replace = await fetch(new URL('/api/settings', root), { method: 'PUT', headers, body: JSON.stringify({ sessionDate: true, topicTitle: true, availableAgents: false, documentIndex: false }) });
+    assert.deepEqual((await replace.json()).settings, { sessionDate: true, topicTitle: true, availableAgents: false, documentIndex: false });
     const unauthorized = await fetch(new URL('/api/settings', root), { method: 'PATCH', headers: { Origin: 'null', 'Content-Type': 'application/json' }, body: JSON.stringify({ topicTitle: false }) });
     assert.equal(unauthorized.status, 401);
     const preflight = await fetch(new URL('/api/settings', root), { method: 'OPTIONS', headers: { Origin: 'null', 'Access-Control-Request-Method': 'PATCH' } });

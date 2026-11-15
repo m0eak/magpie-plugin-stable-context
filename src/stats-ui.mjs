@@ -1,4 +1,4 @@
-const COUNT_FIELDS = ['processedRequests', 'matchedRequests', 'removedLines', 'unmatchedRequests', 'dateMatchedRequests', 'dateRemovedLines', 'topicTitleMatchedRequests', 'topicTitleRemovedLines', 'availableAgentsMatchedRequests', 'availableAgentsReplacedBlocks', 'timeGuidanceInsertedBlocks'];
+const COUNT_FIELDS = ['processedRequests', 'matchedRequests', 'removedLines', 'unmatchedRequests', 'dateMatchedRequests', 'dateRemovedLines', 'topicTitleMatchedRequests', 'topicTitleRemovedLines', 'availableAgentsMatchedRequests', 'availableAgentsReplacedBlocks', 'agentDocumentsMatchedRequests', 'agentDocumentsReplacedBlocks', 'timeGuidanceInsertedBlocks'];
 const TIME_FIELDS = ['startedAt', 'updatedAt', 'lastMatchedAt'];
 const ISO_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
@@ -15,22 +15,25 @@ export function validateStats(value) {
   const dateHits = source.dateMatchedRequests ?? 0, dateLines = source.dateRemovedLines ?? 0;
   const titleHits = source.topicTitleMatchedRequests ?? 0, titleLines = source.topicTitleRemovedLines ?? 0;
   const agentHits = source.availableAgentsMatchedRequests ?? 0, agentBlocks = source.availableAgentsReplacedBlocks ?? 0;
+  const documentHits = source.agentDocumentsMatchedRequests ?? 0, documentBlocks = source.agentDocumentsReplacedBlocks ?? 0;
   const dateGroupPresent = source.dateMatchedRequests !== undefined && source.dateRemovedLines !== undefined;
   const dateGroupAbsent = source.dateMatchedRequests === undefined && source.dateRemovedLines === undefined;
   const titleGroupPresent = source.topicTitleMatchedRequests !== undefined && source.topicTitleRemovedLines !== undefined;
   const titleGroupAbsent = source.topicTitleMatchedRequests === undefined && source.topicTitleRemovedLines === undefined;
   const agentGroupPresent = source.availableAgentsMatchedRequests !== undefined && source.availableAgentsReplacedBlocks !== undefined;
   const agentGroupAbsent = source.availableAgentsMatchedRequests === undefined && source.availableAgentsReplacedBlocks === undefined;
-  const totalPromptChanges = source.removedLines + agentBlocks;
+  const documentGroupPresent = source.agentDocumentsMatchedRequests !== undefined && source.agentDocumentsReplacedBlocks !== undefined;
+  const documentGroupAbsent = source.agentDocumentsMatchedRequests === undefined && source.agentDocumentsReplacedBlocks === undefined;
+  const totalPromptChanges = source.removedLines + agentBlocks + documentBlocks;
   if (!Number.isSafeInteger(totalPromptChanges) ||
       source.matchedRequests > source.processedRequests ||
       source.unmatchedRequests !== source.processedRequests - source.matchedRequests ||
       (!dateGroupPresent && !dateGroupAbsent) || (!titleGroupPresent && !titleGroupAbsent) ||
-      (!agentGroupPresent && !agentGroupAbsent) ||
+      (!agentGroupPresent && !agentGroupAbsent) || (!documentGroupPresent && !documentGroupAbsent) ||
       dateHits > source.matchedRequests || titleHits > source.matchedRequests || agentHits > source.matchedRequests ||
       dateHits > dateLines || titleHits > titleLines ||
       dateLines > source.removedLines || titleLines > source.removedLines - dateLines ||
-      agentHits > agentBlocks || (source.timeGuidanceInsertedBlocks ?? 0) > dateLines ||
+      agentHits > agentBlocks || documentHits > documentBlocks || documentHits > source.matchedRequests || (source.timeGuidanceInsertedBlocks ?? 0) > dateLines ||
       source.matchedRequests > totalPromptChanges) throw new TypeError('Invalid statistics response.');
   for (const key of TIME_FIELDS) if (!validTimestamp(source[key])) throw new TypeError('Invalid statistics response.');
   if (source.processedRequests === 0 && (source.startedAt !== null || source.updatedAt !== null || source.lastMatchedAt !== null)) throw new TypeError('Invalid statistics response.');
@@ -122,38 +125,44 @@ export function createStatsPoller({ fetcher = fetch, url = '/api/stats', getVisi
 let serviceToken = '';
 export function setServiceToken(token) { serviceToken = typeof token === 'string' ? token : ''; }
 
+function normalizeFilterSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid settings response.');
+  const keys = Object.keys(value).sort();
+  const allowed = [
+    ['sessionDate', 'topicTitle'],
+    ['availableAgents', 'sessionDate', 'topicTitle'],
+    ['availableAgents', 'documentIndex', 'sessionDate', 'topicTitle'],
+  ];
+  if (!allowed.some((set) => JSON.stringify(keys) === JSON.stringify(set))) throw new TypeError('Invalid settings response.');
+  for (const key of keys) if (typeof value[key] !== 'boolean') throw new TypeError('Invalid settings response.');
+  return Object.freeze({
+    sessionDate: value.sessionDate,
+    topicTitle: value.topicTitle,
+    availableAgents: value.availableAgents ?? false,
+    documentIndex: value.documentIndex ?? false,
+  });
+}
+
 export async function readFilterSettings({ fetcher = fetch, url = '/api/settings' } = {}) {
   const response = await fetcher(url, { method: 'GET', headers: { Authorization: `Bearer ${serviceToken}` }, cache: 'no-store' });
   if (!response?.ok) throw new Error('Settings could not be loaded.');
   const value = await response.json();
-  const settings = value?.settings;
-  const keys = settings && Object.keys(settings).sort();
-  const legacyKeys = ['sessionDate', 'topicTitle'];
-  const currentKeys = ['availableAgents', 'sessionDate', 'topicTitle'];
-  if (!settings || (JSON.stringify(keys) !== JSON.stringify(legacyKeys) && JSON.stringify(keys) !== JSON.stringify(currentKeys)) ||
-      typeof settings.sessionDate !== 'boolean' || typeof settings.topicTitle !== 'boolean' ||
-      (settings.availableAgents !== undefined && typeof settings.availableAgents !== 'boolean')) throw new TypeError('Invalid settings response.');
-  return Object.freeze({ sessionDate: settings.sessionDate, topicTitle: settings.topicTitle, availableAgents: settings.availableAgents ?? false });
+  return normalizeFilterSettings(value?.settings);
 }
 
 export async function saveFilterSettings(settings, { fetcher = fetch, url = '/api/settings' } = {}) {
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new TypeError('A settings patch is required.');
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new TypeError('Invalid settings patch.');
   const keys = Object.keys(settings);
-  if (keys.length === 0 || keys.some((key) => !['sessionDate', 'topicTitle', 'availableAgents'].includes(key) || typeof settings[key] !== 'boolean')) throw new TypeError('Settings patch fields must be known booleans.');
+  if (keys.length < 1 || keys.some((key) => !['sessionDate', 'topicTitle', 'availableAgents', 'documentIndex'].includes(key) || typeof settings[key] !== 'boolean')) throw new TypeError('Invalid settings patch.');
   const response = await fetcher(url, {
     method: 'PATCH',
-    headers: { Authorization: `Bearer ${serviceToken}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${serviceToken}`, 'content-type': 'application/json' },
     body: JSON.stringify(settings),
     cache: 'no-store',
   });
   if (!response?.ok) throw new Error('Settings could not be saved.');
   const value = await response.json();
-  const actual = value?.settings;
-  const actualKeys = actual && Object.keys(actual).sort();
-  if (!actual || (JSON.stringify(actualKeys) !== JSON.stringify(['sessionDate', 'topicTitle']) &&
-      JSON.stringify(actualKeys) !== JSON.stringify(['availableAgents', 'sessionDate', 'topicTitle'])) ||
-      typeof actual.sessionDate !== 'boolean' || typeof actual.topicTitle !== 'boolean' ||
-      (actual.availableAgents !== undefined && typeof actual.availableAgents !== 'boolean') ||
-      keys.some((key) => actual[key] !== settings[key])) throw new TypeError('Invalid settings response.');
-  return Object.freeze({ sessionDate: actual.sessionDate, topicTitle: actual.topicTitle, availableAgents: actual.availableAgents ?? false });
+  const actual = normalizeFilterSettings(value?.settings);
+  if (keys.some((key) => actual[key] !== settings[key])) throw new TypeError('Invalid settings response.');
+  return actual;
 }

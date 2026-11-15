@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequestHook } from '../src/request.hooks.mjs';
+import { withLobeHubGuide } from './fixtures/lobehub-platform.mjs';
 
 const dateLine = 'Session date: Tuesday, November 3, 2026';
 const prompt = `<tools description="The tools you can use below">\n<tool name="Memory">\n<tool.instructions>You have access to the Memory Tool.\n<session_context>\n${dateLine}\nConversation language: en\n</session_context>\n</tool.instructions>\n</tool>\n</tools>`;
@@ -15,11 +16,11 @@ function setup() {
 
 async function expectMatched(hook, events, body, protocol, expected, removedLines = 1, timeGuidanceBlocks = 1) {
   const before = structuredClone(body);
-  const result = await hook(body, { protocol });
+  const result = await hook(withLobeHubGuide(body), { protocol });
   await Promise.resolve();
-  assert.deepEqual(result, expected);
+  assert.deepEqual(result, withLobeHubGuide(expected));
   assert.deepEqual(body, before, 'request body must not be mutated in place');
-  assert.deepEqual(events, [{ matched: true, removedLines, dateRemovedLines: removedLines, topicTitleRemovedLines: 0, availableAgentsMatched: false, availableAgentsReplacedBlocks: 0, timeGuidanceInsertedBlocks: timeGuidanceBlocks, at: '2026-11-05T12:00:00.000Z' }]);
+  assert.deepEqual(events, [{ matched: true, removedLines, dateRemovedLines: removedLines, topicTitleRemovedLines: 0, availableAgentsMatched: false, availableAgentsReplacedBlocks: 0, agentDocumentsMatchedRequests: 0, agentDocumentsReplacedBlocks: 0, timeGuidanceInsertedBlocks: timeGuidanceBlocks, at: '2026-11-05T12:00:00.000Z' }]);
 }
 
 test('public hook filters Chat system date with assistant tool_calls missing content', async () => {

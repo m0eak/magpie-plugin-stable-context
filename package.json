@@ -1,9 +1,9 @@
 {
-  "name": "lobehub-plugin-session-date-filter",
+  "name": "lobehub-plugin-stable-context",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A narrowly scoped request hook and read-only session date statistics page.",
+  "description": "Stable LobeHub prompt context filters and local statistics page.",
   "files": [
     "src/",
     "page/",
@@ -11,8 +11,9 @@
     "index.mjs"
   ],
   "scripts": {
-    "test": "node --test test/debug.test.mjs test/debug-log-preview.test.mjs test/filter-controls-node.mjs test/matcher.test.mjs test/protocols.test.mjs test/stable-context-replacements.test.mjs test/manual-review-fix.test.mjs test/prompt-metadata.test.mjs test/task3-ui.test.mjs test/task3-bridge.test.mjs test/task3-fix.test.mjs test/recovery-fix.test.mjs && bun test test/task2.test.mjs test/task3-ui.test.mjs test/task3-bridge.test.mjs test/task3-fix.test.mjs test/recovery-fix.test.mjs && bun run test/task2-integration.bun.mjs && bun run test/debug-api.bun.mjs",
-    "test:node": "node --test test/debug.test.mjs test/debug-log-preview.test.mjs test/filter-controls-node.mjs test/matcher.test.mjs test/protocols.test.mjs test/stable-context-replacements.test.mjs test/manual-review-fix.test.mjs test/prompt-metadata.test.mjs test/task3-ui.test.mjs test/task3-bridge.test.mjs test/task3-fix.test.mjs test/recovery-fix.test.mjs",
+    "test": "npm run test:node && npm run test:bun && bun run test/document-index-stats.bun.mjs && bun run test/task2-integration.bun.mjs && bun run test/debug-api.bun.mjs",
+    "test:node": "node --test test/document-index-settings.test.mjs test/lobehub-document-index.test.mjs test/debug.test.mjs test/debug-log-preview.test.mjs test/filter-controls-node.mjs test/matcher.test.mjs test/protocols.test.mjs test/stable-context-replacements.test.mjs test/manual-review-fix.test.mjs test/prompt-metadata.test.mjs test/task3-ui.test.mjs test/task3-bridge.test.mjs test/task3-fix.test.mjs test/recovery-fix.test.mjs",
+    "test:bun": "bun test test/task2.test.mjs && bun test test/task3-ui.test.mjs && bun test test/task3-bridge.test.mjs && bun test test/task3-fix.test.mjs && bun test test/recovery-fix.test.mjs",
     "test:task2": "bun test test/task2.test.mjs",
     "test:task2:integration": "bun run test/task2-integration.bun.mjs",
     "start:task2-test": "bun test test/task2.test.mjs"
@@ -31,9 +32,9 @@
   "magpie": {
     "hooks": "./src/request.hooks.mjs",
     "page": {
-      "title": "Session Date Filter",
+      "title": "LobeHub Stable Context",
       "titles": {
-        "zh": "会话日期清理"
+        "zh": "LobeHub 稳定上下文"
       },
       "file": "page/index.html",
       "service": {
