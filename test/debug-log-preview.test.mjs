@@ -228,6 +228,7 @@ test('renders only changed records by default and treats log text as text nodes'
     { timestamp: '2026-11-12T01:02:04.000Z', protocol: 'chat', kind: 'request', outcome: 'unchanged', code: null, edits: [], omittedEdits: 0 },
     { timestamp: '2026-11-12T01:02:05.000Z', protocol: 'chat', kind: 'error', outcome: null, code: 'filter-error', edits: [], omittedEdits: 0 },
     { timestamp: '2026-11-12T01:02:06.000Z', protocol: 'chat', kind: 'request', outcome: 'changed', code: null, edits: [{ kind: 'topic_title', action: 'delete', stage: 'prompt_metadata', range: null, path: null, before: null, after: '', redacted: false, beforeTruncated: false, afterTruncated: false, beforeOmitted: true }], omittedEdits: 0 },
+    { timestamp: '2026-11-12T01:02:07.000Z', protocol: 'chat', kind: 'request', outcome: 'changed', code: null, edits: [{ kind: 'agent_documents_index', action: 'replace', stage: 'document_index', range: null, path: null, before: '<agent_documents_index>文档列表（已脱敏）</agent_documents_index>', after: '<agent_documents_index>请使用文档查询工具</agent_documents_index>', redacted: true, beforeTruncated: false, afterTruncated: false, beforeOmitted: false }], omittedEdits: 0 },
   ];
   initializeDebugLogPreview({
     token: 'a'.repeat(64),
@@ -236,19 +237,66 @@ test('renders only changed records by default and treats log text as text nodes'
   });
   await new Promise((resolve) => setImmediate(resolve));
   const list = documentRef.elements.get('debugLogList');
-  assert.equal(list.children.length, 2);
+  assert.equal(list.children.length, 3);
   const pre = list.children[0].children[1].children[0].children[1].children[1].children[1];
   assert.equal(pre.tagName, 'pre');
   assert.equal(pre.textContent, '<img src=x onerror=alert(1)>');
   const deleted = list.children[1].children[1].children[0].children[1];
   assert.equal(deleted.children[0].children[1].textContent, 'Original snippet not stored');
   assert.equal(deleted.children[1].children[1].textContent, 'Removed');
+  const documentIndexText = (node) => [node.textContent, ...node.children.flatMap((child) => documentIndexText(child))].join('\n');
+  const documentIndexRecord = list.children[2];
+  const renderedDocumentIndex = documentIndexText(documentIndexRecord);
+  assert.match(renderedDocumentIndex, /文档索引|Document index/);
+  assert.match(renderedDocumentIndex, /<agent_documents_index>文档列表（已脱敏）<\/agent_documents_index>/);
+  assert.match(renderedDocumentIndex, /<agent_documents_index>请使用文档查询工具<\/agent_documents_index>/);
   assert.equal(documentRef.elements.get('debugLogStatus').dataset.state, 'ok');
   assert.match(documentRef.elements.get('debugLogStatus').textContent, /Read scope limited/);
   const showAll = documentRef.elements.get('debugLogAll');
   showAll.checked = true;
   showAll.listeners.change();
-  assert.equal(list.children.length, 4);
+  assert.equal(list.children.length, 5);
+});
+
+test('rejects unknown edit stages in the frontend response', async () => {
+  const documentRef = fakeDocument();
+  initializeDebugLogPreview({
+    token: 'a'.repeat(64),
+    documentRef,
+    fetcher: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        records: [{
+          timestamp: '2026-11-12T01:02:08.000Z',
+          protocol: 'chat',
+          kind: 'request',
+          outcome: 'changed',
+          code: null,
+          edits: [{
+            kind: 'agent_documents_index',
+            action: 'replace',
+            stage: 'unknown_stage',
+            range: null,
+            path: null,
+            before: 'synthetic before',
+            after: 'synthetic after',
+            redacted: false,
+            beforeTruncated: false,
+            afterTruncated: false,
+            beforeOmitted: false,
+          }],
+          omittedEdits: 0,
+        }],
+        limited: false,
+        limitReasons: [],
+      }),
+    }),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(documentRef.elements.get('debugLogStatus').dataset.state, 'error');
+  assert.match(documentRef.elements.get('debugLogStatus').textContent, /日志读取失败|Could not load logs/);
+  assert.equal(documentRef.elements.get('debugLogList').children.length, 0);
 });
 
 test('document index edits survive the reader with bounded preview-safe output', async () => {

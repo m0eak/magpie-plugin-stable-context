@@ -1,7 +1,7 @@
 const protocols = new Set(['chat', 'responses', 'anthropic', 'gemini']);
 const kinds = new Set(['available_agents', 'agent_instruction', 'current_date', 'topic_title', 'tool_session_date', 'agent_documents_index']);
 const actions = new Set(['replace', 'delete', 'remove']);
-const stages = new Set(['agent_context', 'prompt_metadata', 'session_dates']);
+const stages = new Set(['agent_context', 'document_index', 'prompt_metadata', 'session_dates']);
 const errorCodes = new Set(['filter-settings-unavailable', 'filter-transform-error', 'filter-error']);
 const limitReasons = new Set(['scan', 'files', 'bytes', 'lines', 'line-size', 'records', 'response']);
 
