@@ -23,29 +23,6 @@
        <label><input id="documentIndexEnabled" type="checkbox" role="switch" disabled> <span>固定文档索引 / Stabilize document index</span></label>
       <p id="settingsStatus" role="status" aria-live="polite">正在读取设置…</p>
     </section>
-    <section class="settings cache-diagnosis" aria-label="离线缓存诊断">
-      <h2>离线缓存诊断 / Offline cache diagnosis</h2>
-      <p class="note">手动粘贴同一会话的两次脱敏请求或 trace；不抓取在线流量。仅完整请求可判断前缀；trace 只显示局部观测。样本正文不会保存。 / Compare two manually paired redacted requests or traces; no live traffic is captured. Prefix conclusions require full requests. Sample bodies are never stored.</p>
-      <div class="diagnosis-pair">
-        <label><span>较早请求 / Earlier request</span><textarea id="diagnosisPrevious" rows="7" spellcheck="false" placeholder='{"protocol":"chat","body":{"messages":[]},"sessionId":"local-session","topicId":"tpc_example123","cacheRead":226300}'></textarea></label>
-        <label><span>较新请求 / Later request</span><textarea id="diagnosisCurrent" rows="7" spellcheck="false" placeholder='{"protocol":"chat","body":{"messages":[]},"sessionId":"local-session","topicId":"tpc_example123","cacheRead":97300}'></textarea></label>
-      </div>
-      <div class="diagnosis-pair diagnosis-files">
-        <fieldset><legend>较早请求 / Earlier request</legend>
-          <label for="diagnosisPreviousFile">导入较早 JSON / Earlier JSON</label><input id="diagnosisPreviousFile" type="file" accept="application/json,.json">
-          <label for="diagnosisPreviousCache">较早请求绝对 cache read token（可选） / Earlier absolute cache-read tokens (optional)</label><input id="diagnosisPreviousCache" type="number" min="0" step="1" inputmode="numeric">
-        </fieldset>
-        <fieldset><legend>较新请求 / Later request</legend>
-          <label for="diagnosisCurrentFile">导入较新 JSON / Later JSON</label><input id="diagnosisCurrentFile" type="file" accept="application/json,.json">
-          <label for="diagnosisCurrentCache">较新请求绝对 cache read token（可选） / Later absolute cache-read tokens (optional)</label><input id="diagnosisCurrentCache" type="number" min="0" step="1" inputmode="numeric">
-        </fieldset>
-      </div>
-      <div class="diagnosis-actions"><button id="diagnosisRun" type="button">比较并记录摘要 / Compare and save summary</button><span id="diagnosisStatus" role="status" aria-live="polite"></span></div>
-      <div id="diagnosisResult" class="diagnosis-result" aria-live="polite"></div>
-      <h3>本机摘要历史 / Local summary history</h3>
-      <ul id="diagnosisHistory" class="diagnosis-history"></ul>
-      <p class="note">“疑似上游”仅表示完整可比请求的前缀一致且绝对 cache read 下降；它不是原因结论。比例变化和末尾追加不算前缀回退。 / “Upstream candidate” means only that a comparable full-request prefix stayed stable while absolute cache read fell; it does not establish a cause. Ratios and tail appends are not prefix regressions.</p>
-    </section>
     <section class="settings" aria-label="调试日志设置">
       <h2>调试日志 / Debug log</h2>
       <label><input id="debugEnabled" type="checkbox" role="switch" disabled> <span>记录脱敏后的过滤变更 / Record redacted filter changes</span></label>

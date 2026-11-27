@@ -1,7 +1,6 @@
 import { createPageBridge } from './page-bridge.mjs';
 import { createStatsPoller, readFilterSettings, saveFilterSettings, setServiceToken } from './stats-ui.mjs';
 import { initializeDebugLogPreview } from './debug-log-preview.mjs';
-import { initializeCacheDiagnosis } from './cache-diagnosis.mjs';
 
 const pageRoot = document.documentElement;
 const fields = Object.fromEntries(['status', 'total', 'processed', 'matched', 'unmatched', 'started', 'lastMatched', 'updated', 'stale', 'refresh', 'dateLines', 'dateHits', 'titleLines', 'titleHits', 'agentHits', 'agentBlocks', 'documentIndexHits', 'documentIndexBlocks', 'timeBlocks', 'sessionDateEnabled', 'topicTitleEnabled', 'availableAgentsEnabled', 'documentIndexEnabled', 'settingsStatus'].map((key) => [key, document.getElementById(key)]));
@@ -113,8 +112,7 @@ if (!validBootstrap) {
   setServiceToken(bootstrap.token);
   const refreshDebug = initializeDebugControls(bootstrap.token);
   initializeDebugLogPreview({ token: bootstrap.token, isChinese: () => copy });
-  initializeCacheDiagnosis({ token: bootstrap.token, isChinese: () => copy });
-  pageRoot.dataset.theme = bootstrap.theme;
+    pageRoot.dataset.theme = bootstrap.theme;
   pageRoot.lang = copy ? 'zh-CN' : 'en';
   function formatTime(value, field) {
     if (!value) { field.title = ''; return text('暂无', 'Not yet'); }

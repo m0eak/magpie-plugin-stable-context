@@ -12,8 +12,8 @@
   ],
   "scripts": {
     "test": "npm run test:node && npm run test:bun && bun run test/document-index-stats.bun.mjs && bun run test/task2-integration.bun.mjs && bun run test/debug-api.bun.mjs",
-    "test:node": "node --test test/cache-evidence.test.mjs test/cache-diagnosis-store.test.mjs test/cache-diagnosis-ui.test.mjs test/document-index-settings.test.mjs test/lobehub-document-index.test.mjs test/debug.test.mjs test/debug-log-preview.test.mjs test/filter-controls-node.mjs test/matcher.test.mjs test/protocols.test.mjs test/stable-context-replacements.test.mjs test/manual-review-fix.test.mjs test/prompt-metadata.test.mjs test/task3-ui.test.mjs test/task3-bridge.test.mjs test/task3-fix.test.mjs test/recovery-fix.test.mjs",
-    "test:bun": "bun test test/task2.test.mjs && bun test test/task3-ui.test.mjs && bun test test/task3-bridge.test.mjs && bun test test/task3-fix.test.mjs && bun test test/recovery-fix.test.mjs && bun run test/cache-diagnosis-api.bun.mjs",
+    "test:node": "node --test test/document-index-settings.test.mjs test/lobehub-document-index.test.mjs test/debug.test.mjs test/debug-log-preview.test.mjs test/filter-controls-node.mjs test/matcher.test.mjs test/protocols.test.mjs test/stable-context-replacements.test.mjs test/manual-review-fix.test.mjs test/prompt-metadata.test.mjs test/task3-ui.test.mjs test/task3-bridge.test.mjs test/task3-fix.test.mjs test/recovery-fix.test.mjs",
+    "test:bun": "bun test test/task2.test.mjs && bun test test/task3-ui.test.mjs && bun test test/task3-bridge.test.mjs && bun test test/task3-fix.test.mjs && bun test test/recovery-fix.test.mjs",
     "test:task2": "bun test test/task2.test.mjs",
     "test:task2:integration": "bun run test/task2-integration.bun.mjs",
     "start:task2-test": "bun test test/task2.test.mjs"
@@ -21,7 +21,6 @@
   "main": "./index.mjs",
   "exports": {
     ".": "./index.mjs",
-    "./cache-evidence": "./src/cache-evidence.mjs",
     "./matcher": "./src/matcher.mjs",
     "./protocols": "./src/protocols.mjs",
     "./request.hooks": "./src/request.hooks.mjs",
