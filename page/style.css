@@ -158,6 +158,26 @@ dt { color: var(--muted); }
 dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .note { margin: 8px 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
+.diagnosis-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.diagnosis-pair label { display: grid; align-content: start; gap: 5px; min-width: 0; color: var(--muted); }
+.diagnosis-pair textarea { width: 100%; min-width: 0; resize: vertical; border: 1px solid var(--line); border-radius: 6px; padding: 9px; background: var(--magpie-bg, Canvas); color: inherit; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.diagnosis-pair textarea:focus-visible, .diagnosis-pair input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.diagnosis-files { margin-bottom: 10px; }
+.diagnosis-files input { max-width: 100%; color: inherit; font: inherit; }
+.diagnosis-files fieldset { display: grid; align-content: start; gap: 5px; min-width: 0; margin: 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
+.diagnosis-files legend, .diagnosis-files label { min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.diagnosis-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.diagnosis-actions span { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.diagnosis-result { display: grid; gap: 5px; margin-top: 10px; overflow-wrap: anywhere; }
+.diagnosis-result li { list-style: none; }
+.cache-diagnosis h3 { margin: 15px 0 5px; font-size: 13px; }
+.diagnosis-history { display: grid; gap: 4px; max-height: 180px; overflow: auto; margin: 0; padding: 0; color: var(--muted); overflow-wrap: anywhere; }
+.diagnosis-history li { list-style: none; }
+
+@media (max-width: 620px) {
+  .diagnosis-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 620px) {
   body { padding: 14px 12px 20px; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

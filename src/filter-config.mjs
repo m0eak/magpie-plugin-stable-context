@@ -99,7 +99,7 @@ async function removeDeadOwner(lockPath, expectedToken) {
   }
 }
 
-async function acquireLock(lockPath, { timeoutMs = LOCK_TIMEOUT_MS, pollMs = LOCK_POLL_MS } = {}) {
+export async function acquireLock(lockPath, { timeoutMs = LOCK_TIMEOUT_MS, pollMs = LOCK_POLL_MS } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (true) {
     const owner = { pid: process.pid, token: randomUUID() };

@@ -31,3 +31,27 @@ tar -xzf lobehub-plugin-stable-context-0.1.0.tgz -C /path/to/lobehub-plugin-stab
 ```
 
 安装包名为 `lobehub-plugin-stable-context`。重命名保留既有内部插件标识和 `session-date-filter` 数据目录，并继续使用 `sessionDateFilterPort` 端口选项（默认 `3479`），以兼容已有设置、统计和 Debug 文件。
+
+## 离线缓存前缀诊断
+
+统计页的“离线缓存诊断”允许手动粘贴或导入两份已脱敏 JSON。它不会抓取请求，也不依据时间自动配对；请手动确认两份样本来自同一会话。可用的最小输入如下（两边都要提供各自的绝对 cache read token 数；显式 `0` 与缺失不同）：
+
+```json
+{
+  "protocol": "chat",
+  "body": { "messages": [{ "role": "user", "content": "A non-empty request" }] },
+  "sessionId": "my-manually-matched-session",
+  "topicId": "tpc_abcdef123456",
+  "usage": { "cache_read_input_tokens": 226300 }
+}
+```
+
+将新样本的 `body` 换成下一次完整请求，并填入它自己的绝对 cache read 值。也支持 `responses`、`anthropic`、`gemini` 协议，以及 `{ "protocol", "body", "usage", "metadata" }` 包装；常见 cache read 字段包括 `cacheRead`、`cached_tokens`、`prompt_tokens_details.cached_tokens` 和 `cache_read_input_tokens`。原始请求文件可直接导入；如果未包含 cache read，可在每份文件对应的独立输入框手动填入绝对 token 数。直接粘贴原始 body 时，结构必须能唯一识别协议。body 必须包含合法、非空的协议输入和可比较文本；空对象、空消息、仅引用的输入会给出证据不足。JSON 文件按单份 2 MiB、JSON 结构深度 32、节点数 50,000 限制；双样本 API 请求不超过 4 MiB。
+
+LobeHub 的 `{ "protocol": "chat", "contextEngine": { "output": [...] } }` trace 也可查看；其中可见变化会定位到消息路径和文本 offset，并标明只观测到 `contextEngine.output`，但不能据此判定完整前缀或上游因素。缺少必需字段、截断样本、协议不明、已知其他客户端、明确的话题/会话标识冲突，都会让结论降为证据不足或拒绝配对。未提供 session/topic 标识时，界面只把用户手动选择视为配对依据；它不会猜测关联。
+
+Trace 只在两侧均提供 `contextEngine.inputRefs` 白名单引用时，显示 `agentDocuments` 或 `planTodo` 的固定变化线索，不保留引用 ID；这类线索仍属证据不足。
+
+“前缀变化”优先于缓存计数解释。只有两份完整、可比请求前缀一致或仅有尾部追加，且绝对 cache read 数下降时，才记为低优先级“疑似上游因素”；模型、温度、流式等其他请求参数变化会单独列为未知因素并阻止上游归因。缓存命中比例变化不参与判定，尾部追加也不视为前缀回退。比较按协议先检查工具/系统提示，再按顺序检查消息或内容数组；对象键排列变化不算请求变化。文本差异显示 UTF-16 offset 和结构路径；角色、工具字段及其他非文本变化会标为结构差异。对已识别的 LobeHub 请求，页面通过真实 `isLobeHubRequest` 与 `filterRequest` 分别模拟当前过滤设置及临时启用建议开关的结果，不写入实时设置；建议开关必须对应到过滤器实际产生的编辑范围，模拟还会显示处理后的首个剩余差异位置。
+
+历史分为问题/待排查与正常两个保留队列：前缀变化、疑似上游、证据不足最多保留 50 条，正常（无回退）最多保留 50 条，总计最多 100 条。每类保留最新记录；总上限较小时问题记录优先。历史仍按前缀变化、疑似上游、证据不足、无回退的优先级分组，保存固定白名单摘要（类别、协议、差异位置/offset、计数差值、建议开关等），保存于插件数据目录 `session-date-filter/cache-diagnoses.json`，由本机认证服务读写；样本正文、文件名、路径和原始用户值不会写入历史。摘要 ID 和时间戳在重启后保留；写入失败不会发布未持久化记录，修复存储后可重试。摘要本身仍反映用户触发的诊断元数据。

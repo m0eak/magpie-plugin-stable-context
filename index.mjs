@@ -4,6 +4,7 @@ import { configureStatsStore } from './src/stats-store.mjs';
 import { configureFilterConfig } from './src/filter-config.mjs';
 import { configureDebugConfig } from './src/debug-config.mjs';
 import { configureDebugWriter } from './src/debug-writer.mjs';
+import { CacheDiagnosisStore } from './src/cache-diagnosis-store.mjs';
 import { createService, ServiceListenError } from './src/service-api.mjs';
 import { getPluginServerStatus, initializePluginServer } from './src/plugin-server-status.mjs';
 
@@ -22,11 +23,12 @@ export default {
     const configStore = configureFilterConfig({ dataDir: root ? join(root, 'session-date-filter') : '' });
     const debugConfigStore = configureDebugConfig({ dataDir: root ? join(root, 'session-date-filter') : '' });
     const debugWriter = root ? configureDebugWriter({ directory: join(root, 'session-date-filter', 'debug') }) : null;
+    const diagnosisStore = new CacheDiagnosisStore({ dataDir: root ? join(root, 'session-date-filter') : undefined });
     debugConfigStore.setOnChange?.((enabled) => debugWriter?.setEnabled?.(enabled));
     try { debugWriter?.setEnabled?.(debugConfigStore.snapshot()?.enabled === true); } catch {}
     let service;
     try {
-      service = createService({ store, configStore, debugConfigStore, debugWriter, port: serverPort(options), token: randomBytes(32).toString('hex') });
+      service = createService({ store, configStore, debugConfigStore, debugWriter, diagnosisStore, port: serverPort(options), token: randomBytes(32).toString('hex') });
     } catch (error) {
       if (!(error instanceof ServiceListenError)) throw error;
       initializePluginServer({ state: 'unavailable', listenerAvailable: false, storageStatus: store.snapshot().status, reason: 'listener-unavailable' });

@@ -2,10 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { readDebugLogs } from './debug-log-reader.mjs';
+import { compareCacheSamples, normalizeCacheSample } from './cache-evidence.mjs';
+import { filterRequest } from './protocols.mjs';
+import { isLobeHubRequest } from './lobehub-request.mjs';
+import { CacheDiagnosisStore } from './cache-diagnosis-store.mjs';
 
 const ASSETS = new Map([
   ['/app.mjs', ['../page/app.mjs', 'text/javascript; charset=utf-8']],
   ['/debug-log-preview.mjs', ['../page/debug-log-preview.mjs', 'text/javascript; charset=utf-8']],
+  ['/cache-diagnosis.mjs', ['../page/cache-diagnosis.mjs', 'text/javascript; charset=utf-8']],
   ['/boot.js', ['../page/boot.js', 'text/javascript; charset=utf-8']],
   ['/page-bridge.mjs', ['../src/page-bridge.mjs', 'text/javascript; charset=utf-8']],
   ['/stats-ui.mjs', ['../src/stats-ui.mjs', 'text/javascript; charset=utf-8']],
@@ -55,7 +60,61 @@ function validateUiOrigin(value) {
   } catch { return null; }
 }
 
-export function createService({ store, configStore, debugConfigStore, debugWriter, port = 3479, token = '' } = {}) {
+async function readBoundedBody(request, limit) {
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > limit) throw new RangeError('sample-too-large');
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new RangeError('sample-too-large');
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+function valueAtPath(value, path) {
+  let current = value;
+  for (const part of path.split('/').slice(1)) {
+    const key = part.replaceAll('~1', '/').replaceAll('~0', '~');
+    current = current?.[Array.isArray(current) ? Number(key) : key];
+  }
+  return current;
+}
+
+const EDIT_SWITCH = Object.freeze({
+  agent_documents_index: 'documentIndex', available_agents: 'availableAgents',
+  topic_title: 'topicTitle', current_date: 'sessionDate', tool_session_date: 'sessionDate',
+});
+function differenceEdit(body, protocol, path, offset, options) {
+  if (!path || !Number.isSafeInteger(offset)) return null;
+  let edits = [];
+  filterRequest(body, protocol, { ...options, lobeHubRequest: true }, { onEdit: (event) => { edits = event.edits ?? []; } });
+  return edits.find((edit) => edit.path === path && edit.range?.unit === 'utf16'
+    && offset >= edit.range.start && offset < edit.range.end) ?? null;
+}
+
+function minimalDifference(result) {
+  return result.firstDifference ? {
+    path: result.firstDifference.path,
+    offset: result.firstDifference.offset,
+    kind: result.firstDifference.kind,
+  } : null;
+}
+
+export function createService({ store, configStore, debugConfigStore, debugWriter, diagnosisStore = new CacheDiagnosisStore(), port = 3479, token = '' } = {}) {
   if (!store || typeof store.snapshot !== 'function') throw new TypeError('A stats store is required.');
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TypeError('Invalid service port.');
   if (token && !NONCE.test(token)) throw new TypeError('Invalid service token.');
@@ -68,7 +127,7 @@ export function createService({ store, configStore, debugConfigStore, debugWrite
     const origin = request.headers.get('origin');
     if (requestHost !== host) return jsonResponse({ error: 'Forbidden' }, 403);
     if (origin != null && origin !== 'null' && origin !== `http://${host}`) return jsonResponse({ error: 'Forbidden' }, 403);
-    const isApi = url.pathname === '/api/stats' || url.pathname === '/api/settings' || url.pathname === '/api/debug' || url.pathname === '/api/debug/logs' || url.pathname === '/health';
+    const isApi = url.pathname === '/api/stats' || url.pathname === '/api/settings' || url.pathname === '/api/debug' || url.pathname === '/api/debug/logs' || url.pathname === '/api/cache-diagnosis' || url.pathname === '/health';
     const isRoot = url.pathname === '/';
     const isAsset = ASSETS.has(url.pathname);
     if (!isApi && !isRoot && !isAsset) return jsonResponse({ error: 'Not found' }, 404);
@@ -80,6 +139,8 @@ export function createService({ store, configStore, debugConfigStore, debugWrite
         ? 'GET, PUT, PATCH, OPTIONS'
         : url.pathname === '/api/debug'
           ? 'GET, PUT, OPTIONS'
+          : url.pathname === '/api/cache-diagnosis'
+            ? 'GET, POST, OPTIONS'
           : 'GET, OPTIONS',
       'access-control-allow-headers': 'Authorization, Content-Type',
       vary: 'Origin',
@@ -89,7 +150,10 @@ export function createService({ store, configStore, debugConfigStore, debugWrite
       if (url.search) return jsonResponse({ error: 'Not found' }, 404);
       const requested = request.headers.get('access-control-request-method');
       const requestedHeaders = (request.headers.get('access-control-request-headers') || '').split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
-      if ((requested && !['GET', 'PUT', 'PATCH'].includes(requested)) || requestedHeaders.some((header) => !['authorization', 'content-type'].includes(header))) return jsonResponse({ error: 'Method not allowed' }, 405, cors);
+      const allowedMethods = url.pathname === '/api/settings' ? ['GET', 'PUT', 'PATCH']
+        : url.pathname === '/api/debug' ? ['GET', 'PUT']
+          : url.pathname === '/api/cache-diagnosis' ? ['GET', 'POST'] : ['GET'];
+      if ((requested && !allowedMethods.includes(requested)) || requestedHeaders.some((header) => !['authorization', 'content-type'].includes(header))) return jsonResponse({ error: 'Method not allowed' }, 405, cors);
       return new Response(null, { status: 204, headers: cors });
     }
     if (isApi && url.search) return jsonResponse({ error: 'Not found' }, 404, cors);
@@ -164,6 +228,99 @@ export function createService({ store, configStore, debugConfigStore, debugWrite
       if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed' }, 405, logHeaders);
       const payload = await readDebugLogs(debugWriter?.directory);
       return jsonResponse(payload, 200, logHeaders);
+    }
+    if (url.pathname === '/api/cache-diagnosis') {
+      const headers = { ...cors, 'cache-control': 'no-store, max-age=0' };
+      if (!token || request.headers.get('authorization') !== `Bearer ${token}`) return jsonResponse({ error: 'Unauthorized' }, 401, headers);
+      if (request.method === 'GET') {
+        try { return jsonResponse({ records: await diagnosisStore.list() }, 200, headers); }
+        catch { return jsonResponse({ error: 'history-unavailable' }, 503, headers); }
+      }
+      if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, headers);
+      let raw;
+      try { raw = await readBoundedBody(request, 4 * 1024 * 1024); }
+      catch (error) { return jsonResponse({ error: error?.message === 'sample-too-large' ? 'sample-too-large' : 'invalid-request' }, error?.message === 'sample-too-large' ? 413 : 400, headers); }
+      let value;
+      try { value = JSON.parse(raw); } catch { return jsonResponse({ error: 'invalid-json' }, 400, headers); }
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((key) => !['previous', 'current'].includes(key)) || !('previous' in value) || !('current' in value)) return jsonResponse({ error: 'pair-required' }, 400, headers);
+      let previous;
+      let current;
+      try {
+        previous = normalizeCacheSample(value.previous);
+        current = normalizeCacheSample(value.current);
+      } catch (error) {
+        const tooLarge = error?.message === 'sample-too-large';
+        return jsonResponse({ error: tooLarge ? 'sample-too-large' : 'invalid-sample' }, tooLarge ? 413 : 400, headers);
+      }
+      const result = compareCacheSamples(previous, current);
+      let simulatedPrefix = 'unknown';
+      let suggestedSimulationPrefix = 'unknown';
+      let suggestedSwitch = null;
+      let simulationDifference = null;
+      let suggestedSimulationDifference = null;
+      let simulationAvailable = false;
+      let enabled;
+      try {
+        enabled = configStore?.snapshot?.();
+        const lobeHub = isLobeHubRequest(previous.body, { agent: previous.client }) && isLobeHubRequest(current.body, { agent: current.client });
+        if (result.compatible && result.observation === 'full-request' && lobeHub && enabled) {
+          if (result.firstDifference?.kind === 'text') {
+            const candidates = ['documentIndex', 'availableAgents', 'topicTitle', 'sessionDate'];
+            for (const key of candidates) {
+              const options = { sessionDate: false, topicTitle: false, availableAgents: false, documentIndex: false, [key]: true };
+              const edit = differenceEdit(previous.body, previous.protocol, result.firstDifference.path, result.firstDifference.offset, options)
+                ?? differenceEdit(current.body, current.protocol, result.firstDifference.path, result.firstDifference.offset, options);
+              if (edit && EDIT_SWITCH[edit.kind] === key) { suggestedSwitch = key; break; }
+            }
+          }
+          const filterOptions = { ...enabled, lobeHubRequest: true };
+          const filteredPrevious = filterRequest(previous.body, previous.protocol, filterOptions);
+          const filteredCurrent = filterRequest(current.body, current.protocol, filterOptions);
+          if (filteredPrevious.supported && filteredCurrent.supported) {
+            const after = compareCacheSamples(
+              { ...previous, body: filteredPrevious.body },
+              { ...current, body: filteredCurrent.body },
+            );
+            simulatedPrefix = after.prefix;
+            simulationDifference = minimalDifference(after);
+            simulationAvailable = true;
+            if (suggestedSwitch) {
+              const proposed = { ...filterOptions, [suggestedSwitch]: true };
+              const proposedPrevious = filterRequest(previous.body, previous.protocol, proposed);
+              const proposedCurrent = filterRequest(current.body, current.protocol, proposed);
+              const proposedResult = compareCacheSamples(
+                { ...previous, body: proposedPrevious.body },
+                { ...current, body: proposedCurrent.body },
+              );
+              suggestedSimulationPrefix = proposedResult.prefix;
+              suggestedSimulationDifference = minimalDifference(proposedResult);
+            }
+          }
+        }
+      } catch { /* Simulation remains unavailable when source or shape cannot be verified. */ }
+      const stored = await diagnosisStore.add({
+        category: result.evidence.category, prefix: result.evidence.prefix,
+        observation: result.observation, protocol: result.protocol,
+        cachedDelta: result.evidence.cachedDelta, routeChanged: result.evidence.routeChanged,
+        path: result.firstDifference?.path, offset: result.firstDifference?.offset,
+        differenceKind: result.firstDifference?.kind, suggestedSwitch, simulatedPrefix,
+        referenceChanges: result.referenceChanges,
+      }).catch(() => null);
+      if (!stored) return jsonResponse({ error: 'history-save-failed' }, 503, headers);
+      return jsonResponse({
+        record: stored,
+        compatible: result.compatible,
+        reason: result.reason,
+        metadataChanged: (result.metadataChanged ?? []).filter((key) => ['model', 'provider', 'route', 'temperature', 'top_p', 'top_k', 'stream', 'max_tokens', 'max_output_tokens', 'seed', 'parallel_tool_calls', 'tool_choice', 'response_format'].includes(key)),
+        simulationAvailable,
+        suggestedSimulationPrefix,
+        simulationDifference,
+        suggestedSimulationDifference,
+        simulationSettings: enabled && typeof enabled === 'object' ? {
+          sessionDate: enabled.sessionDate === true, topicTitle: enabled.topicTitle === true,
+          availableAgents: enabled.availableAgents === true, documentIndex: enabled.documentIndex === true,
+        } : null,
+      }, 200, headers);
     }
     if (isApi && request.method !== 'GET') return jsonResponse({ error: 'Method not allowed' }, 405, cors);
     if (url.pathname === '/api/stats') {
